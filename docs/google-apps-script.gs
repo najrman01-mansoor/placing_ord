@@ -279,12 +279,31 @@ function replaceLotRowsForOrder(sheet, orderId, lotRows, orderUpdateStatus) {
   var targetOrderId = String(orderId || '').trim();
   if (!targetOrderId) return;
 
+  var prevUpdateStatusByLotId = {};
+  var prevUpdateDateByLotId = {};
   var lastRow = sheet.getLastRow();
+  var lastCol = Math.max(1, sheet.getLastColumn());
   if (lastRow >= 2) {
-    var colOrderIds = sheet.getRange(2, 2, lastRow - 1, 1).getValues();
-    // Delete bottom-up so row indexes stay valid
-    for (var i = colOrderIds.length - 1; i >= 0; i--) {
-      if (String(colOrderIds[i][0] || '').trim() === targetOrderId) {
+    var hMap = getHeaderIndexMap(sheet);
+    var colLotId = hMap['lot id'] !== undefined ? hMap['lot id'] : 0;
+    var colOrderId = hMap['order id'] !== undefined ? hMap['order id'] : 1;
+    var colUpdateDate = hMap['update date'];
+    var colUpdateStatus = hMap['update status'];
+
+    var existingRows = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+    // Read previous per-lot update status/date, then delete bottom-up so row indexes stay valid
+    for (var i = existingRows.length - 1; i >= 0; i--) {
+      var r = existingRows[i];
+      if (String(r[colOrderId] || '').trim() === targetOrderId) {
+        var existingLotId = String(r[colLotId] || '').trim();
+        if (existingLotId) {
+          if (colUpdateStatus !== undefined) {
+            prevUpdateStatusByLotId[existingLotId] = String(r[colUpdateStatus] || '').trim();
+          }
+          if (colUpdateDate !== undefined && r[colUpdateDate]) {
+            prevUpdateDateByLotId[existingLotId] = r[colUpdateDate];
+          }
+        }
         sheet.deleteRow(i + 2);
       }
     }
@@ -293,10 +312,23 @@ function replaceLotRowsForOrder(sheet, orderId, lotRows, orderUpdateStatus) {
   if (!lotRows || lotRows.length === 0) return;
 
   var values = lotRows.map(function (l, idx) {
+    var lotId = String(l.lot_id || '').trim();
     var lotNum = l.lot_number !== undefined && l.lot_number !== null && l.lot_number !== ''
       ? l.lot_number
       : (idx + 1);
-    var updStatus = l.update_status || orderUpdateStatus || '';
+    // Respect explicit per-lot update_status (including '' for untouched lots).
+    // Preserve prior 'Updated' status on untouched lots from earlier edits.
+    var hasExplicitStatus = l.update_status !== undefined && l.update_status !== null;
+    var updStatus = '';
+    if (hasExplicitStatus) {
+      var incomingStatus = String(l.update_status).trim();
+      updStatus = incomingStatus || (lotId ? (prevUpdateStatusByLotId[lotId] || '') : '');
+    } else {
+      updStatus = orderUpdateStatus || (lotId ? (prevUpdateStatusByLotId[lotId] || '') : '');
+    }
+    var updDate = (hasExplicitStatus && !String(l.update_status).trim() && lotId && prevUpdateDateByLotId[lotId])
+      ? prevUpdateDateByLotId[lotId]
+      : (l.update_date || '');
     return [
       l.lot_id || '',
       l.order_id || targetOrderId,
@@ -311,7 +343,7 @@ function replaceLotRowsForOrder(sheet, orderId, lotRows, orderUpdateStatus) {
       l.unit || '',
       l.calibration_time || '',
       l.lot_status || '',
-      l.update_date || '',
+      updDate,
       l.cancellation_status || '',
       l.remarks || '',
       updStatus,
@@ -442,10 +474,10 @@ function doGet(e) {
   return jsonResponse({
     ok: true,
     service: 'SHREEJI Google Sheets Sync Bridge',
-    version: '1.2',
+    version: '1.3',
     columns_added: ['Update Status', 'Lot Number'],
-    features: ['lot_number_by_date_product_client', 'lot_summary_tab'],
-    message: 'Web app v1.2 is live. Lot Numbers count sequentially by Date + Product + Client and maintain the LOT SUMMARY tab.',
+    features: ['lot_number_by_date_product_client', 'lot_summary_tab', 'per_lot_update_status'],
+    message: 'Web app v1.3 is live. Tracks Update Status per individual lot, counts Lot Numbers by Date + Product + Client, and maintains LOT SUMMARY.',
   });
 }
 
@@ -473,14 +505,14 @@ function doPost(e) {
       var testRecount = recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab);
       return jsonResponse({
         ok: true,
-        version: '1.2',
+        version: '1.3',
         event: 'sheets.test',
         spreadsheet: ss.getName(),
         tabs: [ordersTab, lotsTab, clientsTab, hospitalsTab, summaryTab],
         lots_headers: DEFAULT_HEADERS.lots,
         summary_groups: testRecount.groups,
         active_lots_counted: testRecount.activeLotsCounted,
-        message: 'Connected (Script v1.2)! All 5 tabs ready and ' + testRecount.activeLotsCounted + ' lot(s) counted across ' + testRecount.groups + ' Date/Product/Client group(s).',
+        message: 'Connected (Script v1.3)! All 5 tabs ready, per-lot Update Status enabled, and ' + testRecount.activeLotsCounted + ' lot(s) counted across ' + testRecount.groups + ' Date/Product/Client group(s).',
       });
     }
 
@@ -488,7 +520,7 @@ function doPost(e) {
       var recountStats = recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab);
       return jsonResponse({
         ok: true,
-        version: '1.2',
+        version: '1.3',
         event: 'sheets.recount_lots',
         summary_groups: recountStats.groups,
         active_lots_counted: recountStats.activeLotsCounted,
@@ -526,7 +558,7 @@ function doPost(e) {
       var syncStats = recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab);
       return jsonResponse({
         ok: true,
-        version: '1.2',
+        version: '1.3',
         event: 'sheets.sync',
         order_id: payload.order_row ? payload.order_row.order_id : null,
         lots_written: Array.isArray(payload.lot_rows) ? payload.lot_rows.length : 0,

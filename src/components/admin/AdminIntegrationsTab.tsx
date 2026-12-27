@@ -467,10 +467,10 @@ export function AdminIntegrationsTab({
               <div className="space-y-1">
                 <div className="text-xs font-bold text-[#202124] inline-flex items-center gap-1.5">
                   <Code2 className="w-4 h-4 text-[#D71920]" />
-                  Connect Google Sheet Easily (Built-in Google Apps Script v1.2)
+                  Connect Google Sheet Easily (Built-in Google Apps Script v1.3)
                 </div>
                 <p className="text-[11px] text-[#5F6368]">
-                  Automatically counts <strong>Lot Number</strong> (1, 2, 3...) by <strong>Order Date + Product + Client</strong> in <strong>ORDER LOTS</strong> (Cancelled lots stay blank) and maintains a live <strong>LOT SUMMARY</strong> tab.
+                  Marks <strong>Update Status</strong> only on the specific lot(s) changed, counts <strong>Lot Number</strong> (1, 2, 3...) by <strong>Order Date + Product + Client</strong> in <strong>ORDER LOTS</strong>, and maintains a live <strong>LOT SUMMARY</strong> tab.
                 </p>
                 <ol className="text-[11px] text-[#5F6368] list-decimal list-inside space-y-0.5">
                   <li>Open your Google Sheet → <strong>Extensions → Apps Script</strong>.</li>

@@ -695,12 +695,12 @@ app.post('/api/sheets/sync', rateLimit(30), async (req: Request, res: Response) 
       if (parsedResp && parsedResp.message) {
         customMessage = String(parsedResp.message);
       }
-      if (mode === 'test' && parsedResp && parsedResp.version !== '1.2') {
+      if (mode === 'test' && parsedResp && parsedResp.version !== '1.3') {
         return res.status(200).json({
           success: false,
           status: 'Failed',
           httpStatus: result.httpStatus,
-          message: 'Your Google Sheet is still running an older Apps Script version. Copy the latest v1.2 Apps Script (adds Lot Number counting by Date + Product + Client and LOT SUMMARY tab), paste it in Extensions → Apps Script, Save, then Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy.',
+          message: 'Your Google Sheet is still running an older Apps Script version. Copy the latest v1.3 Apps Script (tracks Update Status per individual lot, counts Lot Numbers by Date + Product + Client, and updates LOT SUMMARY), paste it in Extensions → Apps Script, Save, then Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy.',
           syncedAt: now.isoOffset,
         });
       }

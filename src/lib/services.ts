@@ -213,6 +213,7 @@ export async function syncOrderToGoogleSheets(params: {
     calibrationTime: string;
     status: OrderStatus;
     remarks: string;
+    updateStatus?: string;
   }>;
   settings: SystemSettingsRecord;
   mode?: 'sync' | 'test' | 'recount';
@@ -266,7 +267,7 @@ export async function syncOrderToGoogleSheets(params: {
           update_date: getZonedIsoOffset(settings.timezone),
           cancellation_status: l.status === 'Cancelled' ? 'Cancelled' : '',
           remarks: l.remarks || '',
-          update_status: updateStatusVal,
+          update_status: l.updateStatus !== undefined ? l.updateStatus : updateStatusVal,
           lot_number: l.lotNumber ?? idx + 1,
         })),
       }),
@@ -1107,6 +1108,17 @@ export async function updateOrderWithLots(params: {
       });
     }
 
+    const isLotChanged =
+      !existing ||
+      (existing.hospitalId || '') !== (draft.hospitalId || '') ||
+      (existing.hospitalName || '') !== (draft.hospitalName || '') ||
+      (existing.productId || '') !== (draft.productId || '') ||
+      (existing.productName || '') !== (draft.productName || '') ||
+      Number(existing.quantity) !== qty ||
+      (existing.unit || '') !== (draft.unit || '') ||
+      (existing.calibrationTime || '') !== (draft.calibrationTime || '') ||
+      (existing.remarks || '').trim() !== (draft.remarks || '').trim();
+
     return {
       lotId,
       lotNumber,
@@ -1117,6 +1129,7 @@ export async function updateOrderWithLots(params: {
       calibrationTime: draft.calibrationTime || '',
       status: existing?.status || ('Submitted' as OrderStatus),
       remarks: (draft.remarks || '').slice(0, 300),
+      updateStatus: isLotChanged ? 'Updated' : '',
     };
   });
 
