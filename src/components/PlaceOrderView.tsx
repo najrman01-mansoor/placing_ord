@@ -21,6 +21,7 @@ import type {
 } from '../lib/types';
 import { checkOrderCutoff, submitOrderWithLots, type SubmitOrderResult } from '../lib/services';
 import {
+  buildClientValidityPayload,
   evaluateClientValidity,
   formatDateDMY,
   generateSafeId,
@@ -128,14 +129,7 @@ export function PlaceOrderView({
       action: 'place',
       orderDate,
       settings,
-      clientValidity: {
-        role: user.role,
-        aerbNocNumber: user.aerbNocNumber,
-        aerbNocValidUntil: user.aerbNocValidUntil,
-        orderValidUntil: user.orderValidUntil,
-        orderWindowStart: user.orderWindowStart,
-        orderWindowEnd: user.orderWindowEnd,
-      },
+      clientValidity: buildClientValidityPayload(user),
     })
       .then((res) => {
         if (!cancelled) setCutoff(res);
@@ -305,9 +299,28 @@ export function PlaceOrderView({
                   Webhook: <strong className="text-[#202124]">{receipt.webhookStatus}</strong>
                 </span>
                 <span className="text-[#5F6368]">
-                  Google Sheets: <strong className="text-[#202124]">{receipt.sheetsSyncStatus}</strong>
+                  Google Sheets:{' '}
+                  <strong
+                    className={
+                      receipt.sheetsSyncStatus === 'Synced'
+                        ? 'text-emerald-700'
+                        : receipt.sheetsSyncStatus === 'Failed'
+                          ? 'text-red-700'
+                          : 'text-[#202124]'
+                    }
+                  >
+                    {receipt.sheetsSyncStatus}
+                  </strong>
                 </span>
               </div>
+              {receipt.sheetsSyncStatus !== 'Synced' && receipt.sheetsSyncMessage && (
+                <div className="mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+                  <div>
+                    <strong>Google Sheets sync issue:</strong> {receipt.sheetsSyncMessage}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -374,6 +387,7 @@ export function PlaceOrderView({
         {cutoff && (
           <div className="text-xs text-[#5F6368] font-mono tabular-nums">
             Placement cutoff: <strong className="text-[#202124]">{cutoff.deadline}</strong> ({cutoff.serverTime.timezone})
+            {!isAdmin && clientValidity.customPlacementCutoff ? ' · Custom' : ''}
           </div>
         )}
       </div>

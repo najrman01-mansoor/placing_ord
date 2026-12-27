@@ -93,6 +93,9 @@ service cloud.firestore {
           'hospitalIds', 'hospitalNames', 'hospitalAddress', 'city', 'state',
           'status', 'role', 'aerbNocNumber', 'aerbNocValidUntil',
           'orderValidUntil', 'orderWindowStart', 'orderWindowEnd',
+          'allowPlaceOrder', 'customPlacementCutoff', 'customAllowedDaysAhead',
+          'allowUpdateOrder', 'customUpdateCutoff',
+          'allowCancelOrder', 'customCancelCutoff',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
@@ -113,7 +116,14 @@ service cloud.firestore {
         && isOptionalString(data, 'aerbNocValidUntil', 16)
         && isOptionalString(data, 'orderValidUntil', 16)
         && isOptionalString(data, 'orderWindowStart', 8)
-        && isOptionalString(data, 'orderWindowEnd', 8);
+        && isOptionalString(data, 'orderWindowEnd', 8)
+        && (!('allowPlaceOrder' in data) || data.allowPlaceOrder is bool)
+        && isOptionalString(data, 'customPlacementCutoff', 8)
+        && (!('customAllowedDaysAhead' in data) || data.customAllowedDaysAhead == null || (data.customAllowedDaysAhead is number && data.customAllowedDaysAhead >= 1 && data.customAllowedDaysAhead <= 60))
+        && (!('allowUpdateOrder' in data) || data.allowUpdateOrder is bool)
+        && isOptionalString(data, 'customUpdateCutoff', 8)
+        && (!('allowCancelOrder' in data) || data.allowCancelOrder is bool)
+        && isOptionalString(data, 'customCancelCutoff', 8);
     }
 
     function isValidHospital(data) {

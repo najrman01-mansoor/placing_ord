@@ -34,14 +34,18 @@ import {
   cancelOrderWithLots,
   checkOrderCutoff,
   fetchAuthorizedOrdersAndLots,
+  retryOrderSheetsSync,
   updateOrderWithLots,
 } from '../lib/services';
 import {
   addDaysYmd,
+  buildClientValidityPayload,
+  evaluateClientValidity,
   exportToCsv,
   formatDateDMY,
   formatTimestampIST,
   generateSafeId,
+  getZonedCurrentMinutes,
   getZonedTodayYmd,
 } from '../lib/utils';
 import { OrderStatusLabel } from './StatusBadge';
@@ -55,6 +59,8 @@ interface OrderHistoryViewProps {
   units: UnitRecord[];
   settings: SystemSettingsRecord;
   refreshTrigger: number;
+  heading?: string;
+  subtitle?: string;
 }
 
 export function OrderHistoryView({
@@ -64,14 +70,22 @@ export function OrderHistoryView({
   units,
   settings,
   refreshTrigger,
+  heading = 'Order History',
+  subtitle = 'Review orders, expand individual lots, or update/cancel within IST cutoffs.',
 }: OrderHistoryViewProps) {
   const isAdmin = user.role === 'Admin';
   const today = getZonedTodayYmd(settings.timezone);
+
+  const clientValidity = useMemo(
+    () => evaluateClientValidity(user, today, getZonedCurrentMinutes(settings.timezone)),
+    [user, today, settings.timezone]
+  );
 
   const [preset, setPreset] = useState<DatePreset>('last3');
   const [customStart, setCustomStart] = useState<string>(() => addDaysYmd(today, -(settings.defaultHistoryDays || 3) + 1));
   const [customEnd, setCustomEnd] = useState<string>(() => addDaysYmd(today, 2));
   const [searchId, setSearchId] = useState('');
+  const [filterUser, setFilterUser] = useState('');
   const [filterHospital, setFilterHospital] = useState('');
   const [filterProduct, setFilterProduct] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
@@ -96,6 +110,10 @@ export function OrderHistoryView({
   const [cancelCutoff, setCancelCutoff] = useState<CutoffCheckResult | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [submittingCancel, setSubmittingCancel] = useState(false);
+
+  // Admin retry Google Sheets sync state
+  const [retryingSheetOrderId, setRetryingSheetOrderId] = useState<string | null>(null);
+  const [sheetSyncFeedback, setSheetSyncFeedback] = useState<Record<string, { ok: boolean; text: string }>>({});
 
   const dateRange = useMemo(() => {
     if (preset === 'today') return { start: today, end: today };
@@ -143,10 +161,21 @@ export function OrderHistoryView({
     return map;
   }, [lots]);
 
+  const clientOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const o of orders) {
+      if (o.userId && !map.has(o.userId)) {
+        map.set(o.userId, `${o.userName}${o.userMobile ? ` (${o.userMobile})` : ''}`);
+      }
+    }
+    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+  }, [orders]);
+
   const filteredOrders = useMemo(() => {
     const q = searchId.trim().toLowerCase();
     return orders.filter((order) => {
-      if (q && !order.orderId.toLowerCase().includes(q)) return false;
+      if (q && !order.orderId.toLowerCase().includes(q) && !order.userName.toLowerCase().includes(q) && !order.userMobile.toLowerCase().includes(q)) return false;
+      if (isAdmin && filterUser && order.userId !== filterUser) return false;
       if (filterStatus && order.status !== filterStatus) return false;
       const oLots = lotsByOrder.get(order.orderId) || [];
       if (filterHospital && !oLots.some((l) => l.hospitalId === filterHospital || l.hospitalName === filterHospital)) {
@@ -157,7 +186,7 @@ export function OrderHistoryView({
       }
       return true;
     });
-  }, [orders, lotsByOrder, searchId, filterStatus, filterHospital, filterProduct]);
+  }, [orders, lotsByOrder, searchId, filterUser, isAdmin, filterStatus, filterHospital, filterProduct]);
 
   async function toggleExpand(orderId: string) {
     if (expandedOrderId === orderId) {
@@ -214,6 +243,7 @@ export function OrderHistoryView({
       orderDate: order.orderDate,
       settings,
       orderStatus: order.status,
+      clientValidity: buildClientValidityPayload(user),
     });
     setEditCutoff(res);
   }
@@ -227,6 +257,7 @@ export function OrderHistoryView({
       orderDate: order.orderDate,
       settings,
       orderStatus: order.status,
+      clientValidity: buildClientValidityPayload(user),
     });
     setCancelCutoff(res);
   }
@@ -370,10 +401,8 @@ export function OrderHistoryView({
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h2 className="text-xl sm:text-2xl font-bold text-[#202124] tracking-tight">Order History</h2>
-          <p className="text-sm text-[#5F6368] mt-1">
-            Review orders, expand individual lots, or update/cancel within IST cutoffs.
-          </p>
+          <h2 className="text-xl sm:text-2xl font-bold text-[#202124] tracking-tight">{heading}</h2>
+          <p className="text-sm text-[#5F6368] mt-1">{subtitle}</p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -424,7 +453,7 @@ export function OrderHistoryView({
               type="text"
               value={searchId}
               onChange={(e) => setSearchId(e.target.value)}
-              placeholder="Search Order ID..."
+              placeholder={isAdmin ? 'Search Order ID, client, mobile...' : 'Search Order ID...'}
               className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-xs font-mono border border-gray-300 rounded-lg focus:outline-none focus:border-[#D71920]"
             />
           </div>
@@ -447,6 +476,21 @@ export function OrderHistoryView({
               />
             </>
           )}
+          {isAdmin && (
+            <select
+              value={filterUser}
+              onChange={(e) => setFilterUser(e.target.value)}
+              className="min-h-[38px] px-3 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+            >
+              <option value="">All Clients</option>
+              {clientOptions.map(([uid, label]) => (
+                <option key={uid} value={uid}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          )}
+
           <select
             value={filterHospital}
             onChange={(e) => setFilterHospital(e.target.value)}
@@ -555,8 +599,16 @@ export function OrderHistoryView({
 
                     <button
                       onClick={() => void openUpdateModal(order)}
-                      disabled={locked}
-                      title={locked ? `Blocked while status is ${order.status}` : 'Update order'}
+                      disabled={locked || !clientValidity.canUpdateOrder}
+                      title={
+                        !clientValidity.canUpdateOrder
+                          ? !clientValidity.allowUpdateOrder
+                            ? 'Order updates are disabled for your account by admin'
+                            : 'Order updates blocked because your AERB NOC or ordering validity has expired'
+                          : locked
+                          ? `Blocked while status is ${order.status}`
+                          : 'Update order'
+                      }
                       className="min-h-[36px] px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-45 text-xs font-medium text-[#202124] inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
@@ -565,8 +617,14 @@ export function OrderHistoryView({
 
                     <button
                       onClick={() => void openCancelModal(order)}
-                      disabled={locked || order.status === 'Cancelled'}
-                      title={locked ? `Blocked while status is ${order.status}` : 'Cancel order'}
+                      disabled={locked || order.status === 'Cancelled' || !clientValidity.canCancelOrder}
+                      title={
+                        !clientValidity.canCancelOrder
+                          ? 'Order cancellation is disabled for your account by admin'
+                          : locked
+                          ? `Blocked while status is ${order.status}`
+                          : 'Cancel order'
+                      }
                       className="min-h-[36px] px-3 py-1.5 rounded-lg border border-red-200 bg-red-50/50 hover:bg-red-50 disabled:opacity-45 text-xs font-medium text-red-700 inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
                     >
                       <XCircle className="w-3.5 h-3.5" />
@@ -618,11 +676,73 @@ export function OrderHistoryView({
                       </table>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs text-[#5F6368]">
-                      <span>Webhook: <strong className="text-[#202124]">{order.webhookStatus || '—'}</strong></span>
-                      <span>Google Sheets: <strong className="text-[#202124]">{order.sheetsSyncStatus || '—'}</strong></span>
-                      {order.cancelReason && (
-                        <span>Cancel Reason: <strong className="text-red-800">{order.cancelReason}</strong></span>
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-[#5F6368]">
+                        <span>Webhook: <strong className="text-[#202124]">{order.webhookStatus || '—'}</strong></span>
+                        <span>
+                          Google Sheets:{' '}
+                          <strong
+                            className={
+                              order.sheetsSyncStatus === 'Synced'
+                                ? 'text-emerald-700'
+                                : order.sheetsSyncStatus === 'Failed'
+                                  ? 'text-red-700'
+                                  : 'text-[#202124]'
+                            }
+                          >
+                            {order.sheetsSyncStatus || '—'}
+                          </strong>
+                        </span>
+                        {isAdmin && order.sheetsSyncStatus !== 'Synced' && (
+                          <button
+                            type="button"
+                            disabled={retryingSheetOrderId === order.orderId}
+                            onClick={async () => {
+                              setRetryingSheetOrderId(order.orderId);
+                              setSheetSyncFeedback((prev) => {
+                                const next = { ...prev };
+                                delete next[order.orderId];
+                                return next;
+                              });
+                              const res = await retryOrderSheetsSync({
+                                order,
+                                lots: oLots,
+                                settings,
+                              });
+                              setOrders((prev) =>
+                                prev.map((o) =>
+                                  o.orderId === order.orderId ? { ...o, sheetsSyncStatus: res.status } : o
+                                )
+                              );
+                              setSheetSyncFeedback((prev) => ({
+                                ...prev,
+                                [order.orderId]: {
+                                  ok: res.status === 'Synced',
+                                  text: res.message || `Status: ${res.status}`,
+                                },
+                              }));
+                              setRetryingSheetOrderId(null);
+                            }}
+                            className="px-2.5 py-1 text-[11px] font-semibold border border-[#D71920]/40 bg-white hover:bg-[#FDF2F2] text-[#D71920] rounded-md inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw className={`w-3 h-3 ${retryingSheetOrderId === order.orderId ? 'animate-spin' : ''}`} />
+                            {retryingSheetOrderId === order.orderId ? 'Syncing...' : 'Retry Sheet Sync'}
+                          </button>
+                        )}
+                        {order.cancelReason && (
+                          <span>Cancel Reason: <strong className="text-red-800">{order.cancelReason}</strong></span>
+                        )}
+                      </div>
+                      {sheetSyncFeedback[order.orderId] && (
+                        <div
+                          className={`p-2.5 rounded-lg border text-xs ${
+                            sheetSyncFeedback[order.orderId].ok
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                              : 'bg-red-50 border-red-200 text-red-800'
+                          }`}
+                        >
+                          {sheetSyncFeedback[order.orderId].text}
+                        </div>
                       )}
                     </div>
 
@@ -667,9 +787,12 @@ export function OrderHistoryView({
             </div>
 
             <div className="p-6 overflow-y-auto space-y-4">
-              {!isAdmin && editCutoff && !editCutoff.allowed && (
+              {!isAdmin && (!clientValidity.canUpdateOrder || (editCutoff && !editCutoff.allowed)) && (
                 <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-900">
-                  <strong>Update Disabled:</strong> {editCutoff.reason} (Deadline: {editCutoff.deadline})
+                  <strong>Update Disabled:</strong>{' '}
+                  {editCutoff && !editCutoff.allowed
+                    ? `${editCutoff.reason} (Deadline: ${editCutoff.deadline})`
+                    : 'Order updates are disabled for your account by Shreeji administration.'}
                 </div>
               )}
 
@@ -842,7 +965,7 @@ export function OrderHistoryView({
               {!showDiffConfirm ? (
                 <button
                   onClick={() => setShowDiffConfirm(true)}
-                  disabled={(!isAdmin && editCutoff !== null && !editCutoff.allowed) || computedChanges.length === 0}
+                  disabled={(!isAdmin && (!clientValidity.canUpdateOrder || (editCutoff !== null && !editCutoff.allowed))) || computedChanges.length === 0}
                   className="min-h-[40px] px-5 py-2 rounded-lg bg-[#202124] hover:bg-black disabled:opacity-45 text-white text-xs font-semibold cursor-pointer"
                 >
                   Review Changes ({computedChanges.length})
@@ -878,9 +1001,12 @@ export function OrderHistoryView({
               </button>
             </div>
 
-            {!isAdmin && cancelCutoff && !cancelCutoff.allowed ? (
+            {!isAdmin && (!clientValidity.canCancelOrder || (cancelCutoff && !cancelCutoff.allowed)) ? (
               <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-900">
-                <strong>Cancellation Disabled:</strong> {cancelCutoff.reason} (Deadline: {cancelCutoff.deadline})
+                <strong>Cancellation Disabled:</strong>{' '}
+                {cancelCutoff && !cancelCutoff.allowed
+                  ? `${cancelCutoff.reason} (Deadline: ${cancelCutoff.deadline})`
+                  : 'Order cancellation is disabled for your account by Shreeji administration.'}
               </div>
             ) : (
               <>
@@ -916,7 +1042,7 @@ export function OrderHistoryView({
               </button>
               <button
                 onClick={() => void confirmCancelOrder()}
-                disabled={submittingCancel || (!isAdmin && cancelCutoff !== null && !cancelCutoff.allowed)}
+                disabled={submittingCancel || (!isAdmin && (!clientValidity.canCancelOrder || (cancelCutoff !== null && !cancelCutoff.allowed)))}
                 className="min-h-[40px] px-5 py-2 rounded-lg bg-[#D71920] hover:bg-[#B9141A] disabled:opacity-45 text-white text-xs font-bold cursor-pointer"
               >
                 {submittingCancel ? 'Cancelling...' : 'Confirm Cancellation'}

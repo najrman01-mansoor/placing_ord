@@ -234,9 +234,49 @@ export interface ClientValidityStatus {
   orderWindowStart: string;
   orderWindowEnd: string;
   withinOrderWindow: boolean;
+  allowPlaceOrder: boolean;
+  allowUpdateOrder: boolean;
+  allowCancelOrder: boolean;
+  customPlacementCutoff: string;
+  customUpdateCutoff: string;
+  customCancelCutoff: string;
   canPlaceOrder: boolean;
+  canUpdateOrder: boolean;
+  canCancelOrder: boolean;
   renewalAlertNeeded: boolean;
   blockReasons: string[];
+}
+
+export function buildClientValidityPayload(user: {
+  role: string;
+  aerbNocNumber?: string;
+  aerbNocValidUntil?: string;
+  orderValidUntil?: string;
+  orderWindowStart?: string;
+  orderWindowEnd?: string;
+  allowPlaceOrder?: boolean;
+  customPlacementCutoff?: string;
+  customAllowedDaysAhead?: number | null;
+  allowUpdateOrder?: boolean;
+  customUpdateCutoff?: string;
+  allowCancelOrder?: boolean;
+  customCancelCutoff?: string;
+}) {
+  return {
+    role: user.role,
+    aerbNocNumber: user.aerbNocNumber || '',
+    aerbNocValidUntil: user.aerbNocValidUntil || '',
+    orderValidUntil: user.orderValidUntil || '',
+    orderWindowStart: user.orderWindowStart || '',
+    orderWindowEnd: user.orderWindowEnd || '',
+    allowPlaceOrder: user.allowPlaceOrder !== false,
+    customPlacementCutoff: user.customPlacementCutoff || '',
+    customAllowedDaysAhead: user.customAllowedDaysAhead ?? null,
+    allowUpdateOrder: user.allowUpdateOrder !== false,
+    customUpdateCutoff: user.customUpdateCutoff || '',
+    allowCancelOrder: user.allowCancelOrder !== false,
+    customCancelCutoff: user.customCancelCutoff || '',
+  };
 }
 
 export function evaluateClientValidity(
@@ -247,6 +287,13 @@ export function evaluateClientValidity(
     orderValidUntil?: string;
     orderWindowStart?: string;
     orderWindowEnd?: string;
+    allowPlaceOrder?: boolean;
+    customPlacementCutoff?: string;
+    customAllowedDaysAhead?: number | null;
+    allowUpdateOrder?: boolean;
+    customUpdateCutoff?: string;
+    allowCancelOrder?: boolean;
+    customCancelCutoff?: string;
   },
   todayYmd: string,
   currentMinutes?: number
@@ -257,6 +304,12 @@ export function evaluateClientValidity(
   const orderValidUntil = (user.orderValidUntil || '').trim();
   const orderWindowStart = (user.orderWindowStart || '').trim();
   const orderWindowEnd = (user.orderWindowEnd || '').trim();
+  const allowPlaceOrder = isAdmin || user.allowPlaceOrder !== false;
+  const allowUpdateOrder = isAdmin || user.allowUpdateOrder !== false;
+  const allowCancelOrder = isAdmin || user.allowCancelOrder !== false;
+  const customPlacementCutoff = (user.customPlacementCutoff || '').trim();
+  const customUpdateCutoff = (user.customUpdateCutoff || '').trim();
+  const customCancelCutoff = (user.customCancelCutoff || '').trim();
   const blockReasons: string[] = [];
 
   let nocDaysLeft: number | null = null;
@@ -289,13 +342,17 @@ export function evaluateClientValidity(
 
   let withinOrderWindow = true;
   const startMins = parseHhmmMinutes(orderWindowStart);
-  const endMins = parseHhmmMinutes(orderWindowEnd);
+  const rawEndMins = parseHhmmMinutes(orderWindowEnd);
+  const endMins = rawEndMins === 0 && orderWindowEnd === '00:00' ? 1440 : rawEndMins;
   if (typeof currentMinutes === 'number' && (startMins !== null || endMins !== null)) {
     if (startMins !== null && currentMinutes < startMins) withinOrderWindow = false;
     if (endMins !== null && currentMinutes > endMins) withinOrderWindow = false;
   }
 
   if (!isAdmin) {
+    if (!allowPlaceOrder) {
+      blockReasons.push('Order placement is currently disabled for your account by Shreeji administration.');
+    }
     if (!nocNumber) {
       blockReasons.push('Your AERB NOC Number is not registered yet. Contact Shreeji administration.');
     }
@@ -326,7 +383,15 @@ export function evaluateClientValidity(
     orderWindowStart,
     orderWindowEnd,
     withinOrderWindow,
+    allowPlaceOrder,
+    allowUpdateOrder,
+    allowCancelOrder,
+    customPlacementCutoff,
+    customUpdateCutoff,
+    customCancelCutoff,
     canPlaceOrder: isAdmin || blockReasons.length === 0,
+    canUpdateOrder: isAdmin || (allowUpdateOrder && nocStatus !== 'expired' && orderValidityStatus !== 'expired'),
+    canCancelOrder: isAdmin || allowCancelOrder,
     renewalAlertNeeded: !isAdmin && (nocStatus === 'expiring_soon' || nocStatus === 'expired' || nocStatus === 'missing'),
     blockReasons,
   };

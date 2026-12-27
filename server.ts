@@ -214,12 +214,35 @@ async function fetchWithSafeRedirects(
   throw new Error('Too many redirects while calling webhook.');
 }
 
-function formatWebhookError(status: number, body: string): string {
+function formatWebhookError(status: number, body: string, targetUrl = ''): string {
   const snippet = body.slice(0, 260);
+  const isGoogleScript = /script\.google\.com|script\.googleusercontent\.com/i.test(targetUrl);
+  const isHtml = /<!doctype html|<html|window\['ppConfig'\]/i.test(body);
+
   if (status === 404 && /is not registered|execute workflow/i.test(body)) {
     return 'HTTP 404: This n8n webhook is not registered or active yet. Use the Production URL (/webhook/...) and switch the workflow to Active in n8n — or click "Execute workflow" in n8n right before testing a /webhook-test/ URL.';
   }
+  if (isGoogleScript && status === 404) {
+    if (/\/dev(\?|$)/i.test(targetUrl)) {
+      return 'HTTP 404: That Apps Script URL ends in /dev (test link). Paste the deployed Web app URL ending in /exec from Deploy → Manage deployments.';
+    }
+    return 'HTTP 404: Google Apps Script deployment not found. Open your Sheet → Extensions → Apps Script → Deploy → Manage deployments, confirm an active Web app deployment exists (Execute as: Me, Who has access: Anyone), copy its exact /exec URL, paste it below, click Save Settings & Sheet, and test again.';
+  }
+  if (isGoogleScript && (status === 401 || status === 403 || isHtml)) {
+    return `HTTP ${status}: Google Apps Script blocked the request. Redeploy the Web app with "Execute as: Me" and "Who has access: Anyone", then paste the active /exec URL and save.`;
+  }
   return `HTTP ${status}: ${snippet}`;
+}
+
+function normalizeGoogleAppsScriptUrl(rawUrl: string): string {
+  let cleaned = String(rawUrl || '').trim().replace(/^["']+|["']+$/g, '').trim();
+  if (/^https:\/\/script\.google\.com\/macros\/u\/\d+\/s\//i.test(cleaned)) {
+    cleaned = cleaned.replace(/\/macros\/u\/\d+\/s\//i, '/macros/s/');
+  }
+  if (/^https:\/\/script\.google\.com\/.*\/exec\/+$/i.test(cleaned)) {
+    cleaned = cleaned.replace(/\/+$/, '');
+  }
+  return cleaned;
 }
 
 async function postJsonWithRetries(
@@ -245,19 +268,27 @@ async function postJsonWithRetries(
   let lastError = '';
   let attemptCount = 0;
 
+  const isGoogleScript = /script\.google\.com|script\.googleusercontent\.com/i.test(url);
+  const timeoutMs = isGoogleScript ? 20000 : 10000;
+
   for (let i = 1; i <= maxAttempts; i++) {
     attemptCount = i;
     try {
       const resp = await fetchWithSafeRedirects(
         url,
         { method: 'POST', headers, body: bodyStr },
-        8000,
+        timeoutMs,
         2
       );
       lastStatus = resp.status;
       const text = await resp.text();
       lastBody = text.slice(0, 1800);
       if (resp.ok) {
+        const looksLikeHtml = /^\s*(<!doctype html|<html)/i.test(lastBody);
+        if (isGoogleScript && looksLikeHtml) {
+          lastError = 'Google Apps Script returned a sign-in/error page instead of JSON. Redeploy the Web App with "Execute as: Me" and "Who has access: Anyone".';
+          break;
+        }
         return {
           success: true,
           httpStatus: lastStatus,
@@ -266,16 +297,27 @@ async function postJsonWithRetries(
           attemptCount,
         };
       }
-      lastError = formatWebhookError(resp.status, lastBody);
+      lastError = formatWebhookError(resp.status, lastBody, url);
       // Do not retry non-retryable 4xx client errors (400, 401, 403, 404, etc.)
       if (resp.status >= 400 && resp.status < 500 && resp.status !== 408 && resp.status !== 429) {
         break;
       }
     } catch (err) {
-      lastError = err instanceof Error ? err.message : String(err);
+      const isAbort = err instanceof Error && (err.name === 'AbortError' || /abort/i.test(err.message));
+      lastError = isAbort
+        ? isGoogleScript
+          ? `Google Apps Script timed out after ${Math.round(timeoutMs / 1000)}s. Please retry sync from All Orders.`
+          : `Webhook timed out after ${Math.round(timeoutMs / 1000)}s.`
+        : err instanceof Error
+          ? err.message
+          : String(err);
+      // On Apps Script timeouts, do not immediately retry into a potentially held ScriptLock / duplicate write
+      if (isAbort && isGoogleScript) {
+        break;
+      }
     }
     if (i < maxAttempts) {
-      await new Promise((r) => setTimeout(r, 400 * i));
+      await new Promise((r) => setTimeout(r, (isGoogleScript ? 1200 : 400) * i));
     }
   }
 
@@ -322,12 +364,63 @@ app.post('/api/time/check-cutoff', (req: Request, res: Response) => {
 
   const now = getZonedNow(String(timezone));
   const tomorrow = addDaysYmd(now.dateStr, 1);
-  const maxDate = addDaysYmd(now.dateStr, Math.max(1, Math.min(60, Number(allowedOrderDaysAhead) || 7)));
+
+  const isNonAdminClient = Boolean(clientValidity && typeof clientValidity === 'object' && clientValidity.role !== 'Admin');
+  const hhmmRe = /^(\d{2}):(\d{2})$/;
+
+  const customPlacementCutoff = isNonAdminClient ? String(clientValidity.customPlacementCutoff || '').trim() : '';
+  const customUpdateCutoff = isNonAdminClient ? String(clientValidity.customUpdateCutoff || '').trim() : '';
+  const customCancelCutoff = isNonAdminClient ? String(clientValidity.customCancelCutoff || '').trim() : '';
+  const customDaysRaw = isNonAdminClient ? Number(clientValidity.customAllowedDaysAhead) : NaN;
+
+  const effectivePlacementCutoff = hhmmRe.test(customPlacementCutoff) ? customPlacementCutoff : String(placementCutoff);
+  const effectiveUpdateCutoff = hhmmRe.test(customUpdateCutoff) ? customUpdateCutoff : String(updateCutoff);
+  const effectiveCancelCutoff = hhmmRe.test(customCancelCutoff) ? customCancelCutoff : String(cancelCutoff);
+  const effectiveDaysAhead =
+    Number.isFinite(customDaysRaw) && customDaysRaw >= 1 && customDaysRaw <= 60
+      ? Math.floor(customDaysRaw)
+      : Math.max(1, Math.min(60, Number(allowedOrderDaysAhead) || 7));
+
+  const maxDate = addDaysYmd(now.dateStr, effectiveDaysAhead);
 
   const targetDate = typeof orderDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(orderDate) ? orderDate : tomorrow;
-  const cutoffStr = action === 'update' ? updateCutoff : action === 'cancel' ? cancelCutoff : placementCutoff;
+  const cutoffStr = action === 'update' ? effectiveUpdateCutoff : action === 'cancel' ? effectiveCancelCutoff : effectivePlacementCutoff;
   const cutoffMins = parseCutoffMinutes(String(cutoffStr));
   const label = action === 'update' ? 'order update' : action === 'cancel' ? 'order cancellation' : 'order placement';
+
+  // Per-client action enable/disable toggles (Admin controlled)
+  if (isNonAdminClient) {
+    if (action === 'place' && clientValidity.allowPlaceOrder === false) {
+      return res.json({
+        allowed: false,
+        reason: 'Order placement is currently disabled for your account by Shreeji administration.',
+        deadline: formatCutoff12h(String(cutoffStr)),
+        serverTime: now,
+        tomorrow,
+        maxDate,
+      });
+    }
+    if (action === 'update' && clientValidity.allowUpdateOrder === false) {
+      return res.json({
+        allowed: false,
+        reason: 'Order updates are disabled for your account by Shreeji administration.',
+        deadline: formatCutoff12h(String(cutoffStr)),
+        serverTime: now,
+        tomorrow,
+        maxDate,
+      });
+    }
+    if (action === 'cancel' && clientValidity.allowCancelOrder === false) {
+      return res.json({
+        allowed: false,
+        reason: 'Order cancellation is disabled for your account by Shreeji administration.',
+        deadline: formatCutoff12h(String(cutoffStr)),
+        serverTime: now,
+        tomorrow,
+        maxDate,
+      });
+    }
+  }
 
   // Operational status lock for update/cancel
   if ((action === 'update' || action === 'cancel') && Array.isArray(blockEditStatuses) && blockEditStatuses.includes(orderStatus)) {
@@ -367,7 +460,7 @@ app.post('/api/time/check-cutoff', (req: Request, res: Response) => {
   if (action === 'place' && targetDate > maxDate) {
     return res.json({
       allowed: false,
-      reason: `Orders can only be placed up to ${allowedOrderDaysAhead} days in advance.`,
+      reason: `Orders can only be placed up to ${effectiveDaysAhead} days in advance.`,
       deadline: maxDate,
       serverTime: now,
       tomorrow,
@@ -388,14 +481,14 @@ app.post('/api/time/check-cutoff', (req: Request, res: Response) => {
   }
 
   // Per-client AERB NOC & assigned ordering validity/window checks (server-side Asia/Kolkata)
-  if (action === 'place' && clientValidity && typeof clientValidity === 'object' && clientValidity.role !== 'Admin') {
+  if (isNonAdminClient && (action === 'place' || action === 'update')) {
     const nocNumber = String(clientValidity.aerbNocNumber || '').trim();
     const nocValidUntil = String(clientValidity.aerbNocValidUntil || '').trim();
     const orderValidUntil = String(clientValidity.orderValidUntil || '').trim();
     const windowStart = String(clientValidity.orderWindowStart || '').trim();
     const windowEnd = String(clientValidity.orderWindowEnd || '').trim();
 
-    if (!nocNumber || !/^\d{4}-\d{2}-\d{2}$/.test(nocValidUntil)) {
+    if (action === 'place' && (!nocNumber || !/^\d{4}-\d{2}-\d{2}$/.test(nocValidUntil))) {
       return res.json({
         allowed: false,
         reason: 'Your AERB NOC number and validity date must be registered by Shreeji administration before placing orders.',
@@ -405,10 +498,10 @@ app.post('/api/time/check-cutoff', (req: Request, res: Response) => {
         maxDate,
       });
     }
-    if (nocValidUntil < now.dateStr) {
+    if (nocValidUntil && /^\d{4}-\d{2}-\d{2}$/.test(nocValidUntil) && nocValidUntil < now.dateStr) {
       return res.json({
         allowed: false,
-        reason: `Your AERB NOC expired on ${nocValidUntil}. Please renew your NOC to resume ordering.`,
+        reason: `Your AERB NOC expired on ${nocValidUntil}. Please renew your NOC to ${action === 'update' ? 'update' : 'place'} orders.`,
         deadline: nocValidUntil,
         serverTime: now,
         tomorrow,
@@ -425,20 +518,23 @@ app.post('/api/time/check-cutoff', (req: Request, res: Response) => {
         maxDate,
       });
     }
-    const startMatch = /^(\d{2}):(\d{2})$/.exec(windowStart);
-    const endMatch = /^(\d{2}):(\d{2})$/.exec(windowEnd);
-    if (startMatch || endMatch) {
-      const startMins = startMatch ? Number(startMatch[1]) * 60 + Number(startMatch[2]) : null;
-      const endMins = endMatch ? Number(endMatch[1]) * 60 + Number(endMatch[2]) : null;
-      if ((startMins !== null && now.currentMinutes < startMins) || (endMins !== null && now.currentMinutes > endMins)) {
-        return res.json({
-          allowed: false,
-          reason: `Your assigned order placement window is ${startMatch ? formatCutoff12h(windowStart) : '12:00 AM'} – ${endMatch ? formatCutoff12h(windowEnd) : '11:59 PM'} (${now.timezone}).`,
-          deadline: endMatch ? formatCutoff12h(windowEnd) : formatCutoff12h(String(cutoffStr)),
-          serverTime: now,
-          tomorrow,
-          maxDate,
-        });
+    if (action === 'place') {
+      const startMatch = hhmmRe.exec(windowStart);
+      const endMatch = hhmmRe.exec(windowEnd);
+      if (startMatch || endMatch) {
+        const startMins = startMatch ? Number(startMatch[1]) * 60 + Number(startMatch[2]) : null;
+        const rawEndMins = endMatch ? Number(endMatch[1]) * 60 + Number(endMatch[2]) : null;
+        const endMins = rawEndMins === 0 && windowEnd === '00:00' ? 1440 : rawEndMins;
+        if ((startMins !== null && now.currentMinutes < startMins) || (endMins !== null && now.currentMinutes > endMins)) {
+          return res.json({
+            allowed: false,
+            reason: `Your assigned order placement window is ${startMatch ? formatCutoff12h(windowStart) : '12:00 AM'} – ${endMatch ? formatCutoff12h(windowEnd) : '11:59 PM'} (${now.timezone}).`,
+            deadline: endMatch ? formatCutoff12h(windowEnd) : formatCutoff12h(String(cutoffStr)),
+            serverTime: now,
+            tomorrow,
+            maxDate,
+          });
+        }
       }
     }
   }
@@ -509,23 +605,41 @@ app.post('/api/sheets/sync', rateLimit(30), async (req: Request, res: Response) 
     googleSheetId,
     ordersSheetName = 'ORDERS',
     lotsSheetName = 'ORDER LOTS',
+    clientsSheetName = 'CLIENTS',
+    hospitalsSheetName = 'HOSPITALS',
     orderRow,
     lotRows,
     mode = 'sync',
   } = req.body || {};
 
-  const targetUrl = String(process.env.GOOGLE_SHEETS_WEBHOOK_URL || webhookUrl || '').trim();
+  const targetUrl = normalizeGoogleAppsScriptUrl(process.env.GOOGLE_SHEETS_WEBHOOK_URL || webhookUrl || '');
   if (!targetUrl) {
     return res.status(200).json({
       success: false,
       status: 'Not Configured',
-      message: 'Set GOOGLE_SHEETS_WEBHOOK_URL in server secrets or configure an n8n order webhook to synchronize Google Sheets.',
+      message: 'Paste your Google Apps Script Web App URL (ends in /exec) below — use the built-in Apps Script setup box to copy & deploy it in 2 minutes.',
+    });
+  }
+
+  if (/docs\.google\.com\/spreadsheets/i.test(targetUrl)) {
+    return res.status(mode === 'test' ? 200 : 400).json({
+      success: false,
+      status: 'Failed',
+      message: 'That is a Google Sheet link, not an Apps Script URL. Put the Sheet link in "Google Sheet ID or URL" and paste the deployed Apps Script URL (ending in /exec) in the Webhook URL field.',
+    });
+  }
+
+  if (/script\.google\.com\/home\/projects\//i.test(targetUrl)) {
+    return res.status(mode === 'test' ? 200 : 400).json({
+      success: false,
+      status: 'Failed',
+      message: 'That is the Apps Script editor link, not the deployed Web App URL. Click Deploy → Manage deployments and copy the Web app URL ending in /exec.',
     });
   }
 
   const check = await validateExternalWebhookUrl(targetUrl);
   if (!check.ok || !check.parsed) {
-    return res.status(400).json({
+    return res.status(mode === 'test' ? 200 : 400).json({
       success: false,
       status: 'Failed',
       message: check.reason || 'Invalid Google Sheets sync URL.',
@@ -542,17 +656,54 @@ app.post('/api/sheets/sync', rateLimit(30), async (req: Request, res: Response) 
     sheets: {
       orders_tab: String(ordersSheetName),
       lots_tab: String(lotsSheetName),
+      clients_tab: String(clientsSheetName),
+      hospitals_tab: String(hospitalsSheetName),
     },
     order_row: orderRow || null,
     lot_rows: Array.isArray(lotRows) ? lotRows : [],
   };
 
-  const result = await postJsonWithRetries(check.parsed.toString(), payload, 2, payload.event_id);
-  return res.status(result.success ? 200 : 502).json({
+  const result = await postJsonWithRetries(check.parsed.toString(), payload, mode === 'test' ? 1 : 2, payload.event_id);
+  let customMessage = result.success ? 'Synchronized with Google Sheets endpoint.' : result.errorMessage;
+  if (result.success && result.responseBody) {
+    try {
+      const parsedResp = JSON.parse(result.responseBody);
+      if (parsedResp && parsedResp.ok === false) {
+        const errMsg = String(parsedResp.error || 'Apps Script reported an error.');
+        console.warn('[sheets/sync] Apps Script ok:false', mode, result.httpStatus, errMsg);
+        return res.status(mode === 'test' ? 200 : 502).json({
+          success: false,
+          status: 'Failed',
+          httpStatus: result.httpStatus,
+          message: errMsg,
+          syncedAt: now.isoOffset,
+        });
+      }
+      if (parsedResp && parsedResp.message) {
+        customMessage = String(parsedResp.message);
+      }
+      if (mode === 'test' && parsedResp && parsedResp.version !== '1.1') {
+        return res.status(200).json({
+          success: false,
+          status: 'Failed',
+          httpStatus: result.httpStatus,
+          message: 'Your Google Sheet is still running an OLD Apps Script version (without Update Status & Lot Number). Copy the latest Apps Script, paste it in Extensions → Apps Script, Save, then click Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy.',
+          syncedAt: now.isoOffset,
+        });
+      }
+    } catch {
+      // Plain text 200 OK response from custom n8n endpoint is acceptable
+    }
+  }
+  if (!result.success) {
+    console.warn('[sheets/sync] Delivery failed', mode, result.httpStatus, customMessage);
+  }
+  const httpCode = result.success || mode === 'test' ? 200 : 502;
+  return res.status(httpCode).json({
     success: result.success,
     status: result.success ? 'Synced' : 'Failed',
     httpStatus: result.httpStatus,
-    message: result.success ? 'Synchronized with Google Sheets endpoint.' : result.errorMessage,
+    message: customMessage || (result.success ? 'Synchronized with Google Sheets endpoint.' : 'Google Sheets sync failed.'),
     syncedAt: now.isoOffset,
   });
 });
@@ -733,6 +884,36 @@ function mapImportedClients(rawRows: Record<string, string>[]) {
         orderWindowEnd: normalizeImportedTime(
           pickField(r, ['orderwindowend', 'orderendtime', 'allowedendtime', 'windowend'])
         ),
+        allowPlaceOrder: (() => {
+          const v = pickField(r, ['allowplaceorder', 'canplaceorder', 'alloworder']).toLowerCase();
+          if (!v) return undefined;
+          return !(v === 'false' || v === 'no' || v === '0' || v === 'blocked' || v === 'off');
+        })(),
+        customPlacementCutoff: normalizeImportedTime(
+          pickField(r, ['customplacecutoff', 'customplacementcutoff', 'placecutoff', 'placementcutoff'])
+        ),
+        customAllowedDaysAhead: (() => {
+          const raw = pickField(r, ['custommaxdaysahead', 'customalloweddaysahead', 'maxdaysahead', 'daysahead']);
+          if (!raw) return undefined;
+          const n = Math.floor(Number(raw));
+          return Number.isFinite(n) && n >= 1 && n <= 60 ? n : undefined;
+        })(),
+        allowUpdateOrder: (() => {
+          const v = pickField(r, ['allowupdateorder', 'canupdateorder', 'allowupdate']).toLowerCase();
+          if (!v) return undefined;
+          return !(v === 'false' || v === 'no' || v === '0' || v === 'blocked' || v === 'off');
+        })(),
+        customUpdateCutoff: normalizeImportedTime(
+          pickField(r, ['customupdatecutoff', 'updatecutoff'])
+        ),
+        allowCancelOrder: (() => {
+          const v = pickField(r, ['allowcancelorder', 'cancancelorder', 'allowcancel']).toLowerCase();
+          if (!v) return undefined;
+          return !(v === 'false' || v === 'no' || v === '0' || v === 'blocked' || v === 'off');
+        })(),
+        customCancelCutoff: normalizeImportedTime(
+          pickField(r, ['customcancelcutoff', 'cancelcutoff'])
+        ),
       };
     })
     .filter((x): x is NonNullable<typeof x> => x !== null)
@@ -783,6 +964,8 @@ app.post('/api/sheets/import', rateLimit(15), async (req: Request, res: Response
     hospitalsSheetName = 'HOSPITALS',
     fetchMode = 'csv',
     webhookUrl = '',
+    clientsCsv = '',
+    hospitalsCsv = '',
   } = req.body || {};
 
   const sheetIdMatch = /\/spreadsheets\/d\/([a-zA-Z0-9_\-]+)/.exec(String(googleSheetId).trim());
@@ -790,8 +973,39 @@ app.post('/api/sheets/import', rateLimit(15), async (req: Request, res: Response
   const warnings: string[] = [];
   const now = getZonedNow('Asia/Kolkata');
 
+  if (fetchMode === 'csv-upload') {
+    const hText = typeof hospitalsCsv === 'string' ? hospitalsCsv.slice(0, 1_500_000) : '';
+    const cText = typeof clientsCsv === 'string' ? clientsCsv.slice(0, 1_500_000) : '';
+    if (!hText.trim() && !cText.trim()) {
+      return res.status(400).json({ success: false, message: 'No CSV content received.' });
+    }
+    const hospitals = hText.trim() ? mapImportedHospitals(csvToObjects(hText)) : [];
+    const clients = cText.trim() ? mapImportedClients(csvToObjects(cText)) : [];
+    if (hText.trim() && hospitals.length === 0) warnings.push('No valid hospital rows found in the uploaded CSV.');
+    if (cText.trim() && clients.length === 0) warnings.push('No valid client rows found in the uploaded CSV (requires Full Name and Mobile).');
+    return res.json({
+      success: true,
+      hospitals,
+      clients,
+      warnings,
+      syncedAt: now.isoOffset,
+    });
+  }
+
   if (fetchMode === 'webhook') {
-    const targetUrl = String(process.env.GOOGLE_SHEETS_WEBHOOK_URL || webhookUrl || '').trim();
+    const targetUrl = normalizeGoogleAppsScriptUrl(process.env.GOOGLE_SHEETS_WEBHOOK_URL || webhookUrl || '');
+    if (/docs\.google\.com\/spreadsheets/i.test(targetUrl)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Paste your deployed Apps Script Web App URL (ending in /exec), not the Google Sheet link.',
+      });
+    }
+    if (/script\.google\.com\/home\/projects\//i.test(targetUrl)) {
+      return res.status(400).json({
+        success: false,
+        message: 'That is the Apps Script editor link, not the deployed Web App URL. Copy the active /exec URL from Deploy → Manage deployments.',
+      });
+    }
     const check = await validateExternalWebhookUrl(targetUrl);
     if (!check.ok || !check.parsed) {
       return res.status(400).json({
@@ -812,13 +1026,26 @@ app.post('/api/sheets/import', rateLimit(15), async (req: Request, res: Response
             hospitals_tab: String(hospitalsSheetName || 'HOSPITALS').slice(0, 80),
           }),
         },
-        10000,
+        20000,
         2
       );
+      const rawText = (await resp.text()).slice(0, 2_000_000);
       if (!resp.ok) {
-        return res.status(502).json({ success: false, message: `Sheets webhook returned HTTP ${resp.status}.` });
+        return res.status(502).json({ success: false, message: formatWebhookError(resp.status, rawText, targetUrl) });
       }
-      const data = await resp.json();
+      if (/^\s*(<!doctype html|<html)/i.test(rawText)) {
+        return res.status(502).json({
+          success: false,
+          message: 'Apps Script returned a Google sign-in page instead of data. Redeploy the Apps Script with "Execute as: Me" and "Who has access: Anyone".',
+        });
+      }
+      const data = JSON.parse(rawText);
+      if (data && data.ok === false) {
+        return res.status(502).json({
+          success: false,
+          message: String(data.error || 'Apps Script failed to read sheet tabs.'),
+        });
+      }
       const rawHosp = Array.isArray(data?.hospitals) ? data.hospitals : [];
       const rawClients = Array.isArray(data?.clients) ? data.clients : [];
       const normObjs = (arr: Record<string, unknown>[]) =>
@@ -841,7 +1068,7 @@ app.post('/api/sheets/import', rateLimit(15), async (req: Request, res: Response
     } catch (err) {
       return res.status(502).json({
         success: false,
-        message: err instanceof Error ? err.message : 'Failed to pull from Google Sheets webhook.',
+        message: err instanceof Error ? err.message : 'Failed to pull from Google Sheets Apps Script.',
       });
     }
   }
@@ -897,6 +1124,24 @@ app.get('/api/docs/n8n-workflow', (_req: Request, res: Response) => {
     return res.sendFile(filePath);
   }
   return res.status(404).json({ error: 'Sample workflow file not found.' });
+});
+
+// Downloadable / viewable Google Apps Script (.gs) for direct Google Sheet sync
+app.get('/api/docs/google-apps-script', (req: Request, res: Response) => {
+  const candidates = [
+    path.resolve(__dirname, 'docs', 'google-apps-script.gs'),
+    path.resolve(process.cwd(), 'docs', 'google-apps-script.gs'),
+  ];
+  const filePath = candidates.find((p) => fs.existsSync(p));
+  if (filePath) {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    if (req.query.inline !== '1') {
+      res.setHeader('Content-Disposition', 'attachment; filename="shreeji-google-apps-script.gs"');
+    }
+    return res.sendFile(filePath);
+  }
+  return res.status(404).json({ error: 'Google Apps Script template not found.' });
 });
 
 async function startServer() {

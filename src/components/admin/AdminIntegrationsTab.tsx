@@ -1,6 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { Save, Play, RotateCw, Download, CheckCircle2, AlertCircle, Database, RefreshCcw } from 'lucide-react';
+import {
+  Save,
+  Play,
+  RotateCw,
+  Download,
+  CheckCircle2,
+  AlertCircle,
+  Database,
+  RefreshCcw,
+  Copy,
+  Check,
+  Code2,
+  Upload,
+} from 'lucide-react';
 import {
   db,
   DEFAULT_FIREBASE_META,
@@ -68,6 +81,12 @@ export function AdminIntegrationsTab({
     messagingSenderId: FIREBASE_META.messagingSenderId,
   });
   const [fbStatus, setFbStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [showAppsScript, setShowAppsScript] = useState(false);
+  const [appsScriptCode, setAppsScriptCode] = useState('');
+  const [loadingScript, setLoadingScript] = useState(false);
+  const [copiedScript, setCopiedScript] = useState(false);
+  const hospitalsFileRef = useRef<HTMLInputElement | null>(null);
+  const clientsFileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setFormSettings(settings);
@@ -83,10 +102,17 @@ export function AdminIntegrationsTab({
     setMsg(null);
     try {
       const normalizedSheetId = extractGoogleSheetId(formSettings.googleSheetId);
+      const normalizedWebhookUrl = (formSettings.googleSheetsWebhookUrl || '')
+        .trim()
+        .replace(/^["']+|["']+$/g, '')
+        .trim()
+        .replace(/\/macros\/u\/\d+\/s\//i, '/macros/s/')
+        .replace(/(\/exec)\/+$/i, '$1')
+        .slice(0, 500);
       await setDoc(doc(db, 'systemSettings', 'global'), {
         ...formSettings,
         googleSheetId: normalizedSheetId,
-        googleSheetsWebhookUrl: (formSettings.googleSheetsWebhookUrl || '').trim().slice(0, 500),
+        googleSheetsWebhookUrl: normalizedWebhookUrl,
         clientsSheetName: (formSettings.clientsSheetName || 'CLIENTS').trim().slice(0, 80),
         hospitalsSheetName: (formSettings.hospitalsSheetName || 'HOSPITALS').trim().slice(0, 80),
         maxLotsPerOrder: Math.min(7, Math.max(1, Number(formSettings.maxLotsPerOrder) || 7)),
@@ -94,7 +120,11 @@ export function AdminIntegrationsTab({
         allowedOrderDaysAhead: Math.min(60, Math.max(1, Number(formSettings.allowedOrderDaysAhead) || 7)),
         updatedAt: serverTimestamp(),
       });
-      setFormSettings((prev) => ({ ...prev, googleSheetId: normalizedSheetId }));
+      setFormSettings((prev) => ({
+        ...prev,
+        googleSheetId: normalizedSheetId,
+        googleSheetsWebhookUrl: normalizedWebhookUrl,
+      }));
       await logAdminAction({
         actorUid: admin.uid,
         actorName: admin.fullName,
@@ -111,6 +141,14 @@ export function AdminIntegrationsTab({
       setBusyId(null);
     }
   }
+
+  const sheetsDirty =
+    extractGoogleSheetId(formSettings.googleSheetId) !== extractGoogleSheetId(settings.googleSheetId) ||
+    (formSettings.googleSheetsWebhookUrl || '').trim() !== (settings.googleSheetsWebhookUrl || '').trim() ||
+    (formSettings.ordersSheetName || 'ORDERS').trim() !== (settings.ordersSheetName || 'ORDERS').trim() ||
+    (formSettings.lotsSheetName || 'ORDER LOTS').trim() !== (settings.lotsSheetName || 'ORDER LOTS').trim() ||
+    (formSettings.clientsSheetName || 'CLIENTS').trim() !== (settings.clientsSheetName || 'CLIENTS').trim() ||
+    (formSettings.hospitalsSheetName || 'HOSPITALS').trim() !== (settings.hospitalsSheetName || 'HOSPITALS').trim();
 
   async function testSheets() {
     setBusyId('sheets');
@@ -131,8 +169,74 @@ export function AdminIntegrationsTab({
       settings: formSettings,
       mode: 'test',
     });
-    setMsg({ ok: res.status === 'Synced', text: res.message || `Status: ${res.status}` });
+    const reminder =
+      res.status === 'Synced' && sheetsDirty
+        ? ' — Remember to click "Save Settings & Sheet" so placed orders use this URL.'
+        : '';
+    setMsg({ ok: res.status === 'Synced', text: `${res.message || `Status: ${res.status}`}${reminder}` });
     setBusyId(null);
+  }
+
+  async function loadAppsScriptText(): Promise<string> {
+    setLoadingScript(true);
+    try {
+      const resp = await fetch(`/api/docs/google-apps-script?inline=1&t=${Date.now()}`, {
+        cache: 'no-store',
+      });
+      if (!resp.ok) throw new Error('Could not load Apps Script template.');
+      const text = await resp.text();
+      setAppsScriptCode(text);
+      return text;
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Failed to load Apps Script.' });
+      return '';
+    } finally {
+      setLoadingScript(false);
+    }
+  }
+
+  async function handleCopyAppsScript() {
+    const code = await loadAppsScriptText();
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedScript(true);
+      setMsg({ ok: true, text: 'Google Apps Script copied! Paste it into Extensions → Apps Script in your Google Sheet.' });
+      setTimeout(() => setCopiedScript(false), 2500);
+    } catch {
+      setShowAppsScript(true);
+      setMsg({ ok: false, text: 'Clipboard blocked — script opened below so you can select all and copy.' });
+    }
+  }
+
+  async function handleCsvFileImport(kind: 'hospitals' | 'clients', file?: File | null) {
+    if (!file) return;
+    setBusyId(`csv-${kind}`);
+    setMsg(null);
+    try {
+      const text = await file.text();
+      const res = await syncMastersFromGoogleSheet({
+        admin,
+        settings: {
+          ...formSettings,
+          googleSheetId: extractGoogleSheetId(formSettings.googleSheetId),
+        },
+        existingHospitals: hospitals,
+        existingUsers: users,
+        fetchMode: 'csv-upload',
+        hospitalsCsv: kind === 'hospitals' ? text : '',
+        clientsCsv: kind === 'clients' ? text : '',
+      });
+      const extra = res.warnings.length > 0 ? ` (${res.warnings.join(' ')})` : '';
+      setMsg({ ok: res.ok, text: `${res.message}${extra}` });
+      if (res.ok) await onRefresh();
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Failed to read CSV file.' });
+    } finally {
+      setBusyId(null);
+      if (kind === 'hospitals' && hospitalsFileRef.current) hospitalsFileRef.current.value = '';
+      if (kind === 'clients' && clientsFileRef.current) clientsFileRef.current.value = '';
+    }
   }
 
   async function saveWebhook(w: WebhookConfigRecord) {
@@ -334,32 +438,132 @@ export function AdminIntegrationsTab({
               />
             </div>
           </div>
-          <div className="p-3 rounded-lg bg-[#F7F8FA] border border-gray-200 text-xs text-[#5F6368] flex flex-wrap items-center justify-between gap-2">
-            <span>
-              To import/sync clients & hospitals directly, share your Google Sheet as <strong>Anyone with the link can view</strong> and match the template headers.
-              {formSettings.sheetsLastMasterSyncAt ? (
-                <span className="ml-2 font-mono text-[#202124]">
-                  Last sync: {formatTimestampIST(formSettings.sheetsLastMasterSyncAt, formSettings.timezone)}
-                </span>
-              ) : null}
-            </span>
+          {/* Ready-to-use Google Apps Script Setup Box */}
+          <div className="p-4 rounded-xl bg-[#F7F8FA] border border-gray-200 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="text-xs font-bold text-[#202124] inline-flex items-center gap-1.5">
+                  <Code2 className="w-4 h-4 text-[#D71920]" />
+                  Connect Google Sheet Easily (Built-in Google Apps Script)
+                </div>
+                <ol className="text-[11px] text-[#5F6368] list-decimal list-inside space-y-0.5">
+                  <li>Open your Google Sheet → <strong>Extensions → Apps Script</strong>.</li>
+                  <li>Delete old code, paste the script below, and click <strong>Save</strong>.</li>
+                  <li>Click <strong>Deploy → New deployment → Web app</strong> (Execute as: <strong>Me</strong>, Who has access: <strong>Anyone</strong>).</li>
+                  <li>Copy the <strong>/exec</strong> URL, paste it into the field above, click <strong>Save Settings &amp; Sheet</strong>, then click <strong>Test Sheets Sync</strong>.</li>
+                </ol>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyAppsScript()}
+                  disabled={loadingScript}
+                  className="px-3 py-1.5 text-[11px] font-semibold border border-[#202124] bg-[#202124] hover:bg-black text-white rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedScript ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedScript ? 'Copied!' : loadingScript ? 'Loading...' : 'Copy Apps Script'}
+                </button>
+                <a
+                  href="/api/docs/google-apps-script"
+                  className="px-3 py-1.5 text-[11px] font-medium border border-gray-300 bg-white hover:bg-gray-50 rounded-lg text-[#202124] inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" /> Download .gs
+                </a>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const next = !showAppsScript;
+                    setShowAppsScript(next);
+                    if (next) await loadAppsScriptText();
+                  }}
+                  className="px-3 py-1.5 text-[11px] font-medium border border-gray-300 bg-white hover:bg-gray-50 rounded-lg text-[#202124] cursor-pointer"
+                >
+                  {showAppsScript ? 'Hide Script Code' : 'View Script Code'}
+                </button>
+              </div>
+            </div>
+            {showAppsScript && (
+              <textarea
+                readOnly
+                value={loadingScript ? 'Loading script...' : appsScriptCode}
+                onFocus={(e) => e.currentTarget.select()}
+                rows={12}
+                className="w-full p-3 text-[11px] font-mono bg-white border border-gray-300 rounded-lg text-[#202124] focus:outline-none focus:border-[#D71920]"
+              />
+            )}
+          </div>
+
+          {/* Direct CSV Upload & Templates for Hospitals and Users/Clients */}
+          <div className="p-4 rounded-xl bg-white border border-gray-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs text-[#5F6368]">
+                <strong className="text-[#202124]">Import Hospitals &amp; Users/Clients:</strong> Upload CSV files directly below, or sync from your Google Sheet (works automatically via Apps Script, or publicly if shared as <em>Anyone with the link can view</em>).
+                {formSettings.sheetsLastMasterSyncAt ? (
+                  <span className="ml-2 font-mono text-[#202124]">
+                    Last sync: {formatTimestampIST(formSettings.sheetsLastMasterSyncAt, formSettings.timezone)}
+                  </span>
+                ) : null}
+              </div>
+            </div>
             <div className="flex flex-wrap gap-2">
+              <input
+                ref={hospitalsFileRef}
+                type="file"
+                accept=".csv,text/csv"
+                className="hidden"
+                onChange={(e) => void handleCsvFileImport('hospitals', e.target.files?.[0])}
+              />
+              <input
+                ref={clientsFileRef}
+                type="file"
+                accept=".csv,text/csv"
+                className="hidden"
+                onChange={(e) => void handleCsvFileImport('clients', e.target.files?.[0])}
+              />
               <button
                 type="button"
-                onClick={downloadClientsSheetTemplate}
-                className="px-2.5 py-1 text-[11px] font-medium border border-gray-300 bg-white hover:bg-gray-50 rounded text-[#202124] inline-flex items-center gap-1 cursor-pointer"
+                disabled={busyId === 'csv-hospitals'}
+                onClick={() => hospitalsFileRef.current?.click()}
+                className="px-3 py-1.5 text-[11px] font-semibold border border-[#D71920]/40 bg-[#FDF2F2] hover:bg-red-100/70 rounded-lg text-[#D71920] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
-                <Download className="w-3 h-3" /> Clients Template
+                <Upload className="w-3.5 h-3.5" />
+                {busyId === 'csv-hospitals' ? 'Importing...' : 'Import Hospitals CSV'}
+              </button>
+              <button
+                type="button"
+                disabled={busyId === 'csv-clients'}
+                onClick={() => clientsFileRef.current?.click()}
+                className="px-3 py-1.5 text-[11px] font-semibold border border-[#D71920]/40 bg-[#FDF2F2] hover:bg-red-100/70 rounded-lg text-[#D71920] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                {busyId === 'csv-clients' ? 'Importing...' : 'Import Users / Clients CSV'}
               </button>
               <button
                 type="button"
                 onClick={downloadHospitalsSheetTemplate}
-                className="px-2.5 py-1 text-[11px] font-medium border border-gray-300 bg-white hover:bg-gray-50 rounded text-[#202124] inline-flex items-center gap-1 cursor-pointer"
+                className="px-2.5 py-1.5 text-[11px] font-medium border border-gray-300 bg-white hover:bg-gray-50 rounded-lg text-[#202124] inline-flex items-center gap-1 cursor-pointer"
               >
                 <Download className="w-3 h-3" /> Hospitals Template
               </button>
+              <button
+                type="button"
+                onClick={downloadClientsSheetTemplate}
+                className="px-2.5 py-1.5 text-[11px] font-medium border border-gray-300 bg-white hover:bg-gray-50 rounded-lg text-[#202124] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Download className="w-3 h-3" /> Clients Template
+              </button>
             </div>
           </div>
+
+          {sheetsDirty && (
+            <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
+              <span>
+                Unsaved Google Sheets changes. Click <strong>Save Settings &amp; Sheet</strong> so newly placed orders use this Sheet ID and Apps Script URL.
+              </span>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
@@ -375,7 +579,7 @@ export function AdminIntegrationsTab({
                   },
                   existingHospitals: hospitals,
                   existingUsers: users,
-                  fetchMode: 'csv',
+                  fetchMode: 'auto',
                 });
                 const extra = res.warnings.length > 0 ? ` (${res.warnings.join(' ')})` : '';
                 setMsg({ ok: res.ok, text: `${res.message}${extra}` });

@@ -19,8 +19,9 @@ import { formatTimestampIST, getZonedTodayYmd } from '../../lib/utils';
 import { AdminUsersTab } from './AdminUsersTab';
 import { AdminMastersTab } from './AdminMastersTab';
 import { AdminIntegrationsTab } from './AdminIntegrationsTab';
+import { OrderHistoryView } from '../OrderHistoryView';
 
-type AdminSubTab = 'overview' | 'users' | 'hospitals' | 'products' | 'settings' | 'webhooks' | 'logs';
+type AdminSubTab = 'overview' | 'orders' | 'users' | 'hospitals' | 'products' | 'settings' | 'webhooks' | 'logs';
 
 interface AdminPanelProps {
   admin: UserProfile;
@@ -50,6 +51,7 @@ export function AdminPanel({
   const [todayOrders, setTodayOrders] = useState<OrderRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [logSearch, setLogSearch] = useState('');
+  const [ordersRefresh, setOrdersRefresh] = useState(0);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -85,11 +87,13 @@ export function AdminPanel({
   }, [loadAll]);
 
   const refreshEverything = async () => {
+    setOrdersRefresh((n) => n + 1);
     await Promise.all([loadAll(), onMastersChanged()]);
   };
 
   const tabs: Array<[AdminSubTab, string]> = [
     ['overview', 'Overview'],
+    ['orders', 'All Orders'],
     ['users', 'Users'],
     ['hospitals', 'Hospitals'],
     ['products', 'Products & Units'],
@@ -173,6 +177,17 @@ export function AdminPanel({
             )}
           </div>
         </div>
+      ) : subTab === 'orders' ? (
+        <OrderHistoryView
+          user={admin}
+          hospitals={hospitals}
+          products={products}
+          units={units}
+          settings={settings}
+          refreshTrigger={ordersRefresh}
+          heading="All Client Orders"
+          subtitle="View, filter by client/hospital/product, update, cancel, or change status across all clients."
+        />
       ) : subTab === 'users' ? (
         <AdminUsersTab admin={admin} users={users} hospitals={hospitals} settings={settings} onRefresh={refreshEverything} />
       ) : subTab === 'hospitals' ? (

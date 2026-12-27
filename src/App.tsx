@@ -145,7 +145,14 @@ function ShreejiApp() {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Sign-in failed.';
-      if (!msg.includes('popup-closed-by-user')) {
+      if (msg.includes('auth/unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'your live domain';
+        setAuthError(
+          `This domain (${host}) is not authorized in Firebase Authentication yet. Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains, then refresh and try again.`
+        );
+      } else if (msg.includes('auth/popup-blocked')) {
+        setAuthError('Google Sign-In popup was blocked by your browser. Please allow popups for this site and try again.');
+      } else if (!msg.includes('popup-closed-by-user')) {
         setAuthError(msg);
       }
     } finally {

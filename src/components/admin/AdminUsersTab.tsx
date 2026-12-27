@@ -79,6 +79,13 @@ export function AdminUsersTab({ admin, users, hospitals, settings, onRefresh }: 
       orderValidUntil: '',
       orderWindowStart: '',
       orderWindowEnd: '',
+      allowPlaceOrder: true,
+      customPlacementCutoff: '',
+      customAllowedDaysAhead: null,
+      allowUpdateOrder: true,
+      customUpdateCutoff: '',
+      allowCancelOrder: true,
+      customCancelCutoff: '',
     });
   }
 
@@ -89,6 +96,13 @@ export function AdminUsersTab({ admin, users, hospitals, settings, onRefresh }: 
       ...u,
       hospitalIds: [...(u.hospitalIds || [])],
       hospitalNames: [...(u.hospitalNames || [])],
+      allowPlaceOrder: u.allowPlaceOrder !== false,
+      customPlacementCutoff: u.customPlacementCutoff || '',
+      customAllowedDaysAhead: u.customAllowedDaysAhead ?? null,
+      allowUpdateOrder: u.allowUpdateOrder !== false,
+      customUpdateCutoff: u.customUpdateCutoff || '',
+      allowCancelOrder: u.allowCancelOrder !== false,
+      customCancelCutoff: u.customCancelCutoff || '',
     });
   }
 
@@ -137,6 +151,17 @@ export function AdminUsersTab({ admin, users, hospitals, settings, onRefresh }: 
     setSaving(true);
     setError('');
     try {
+      const rawDays = modalUser.customAllowedDaysAhead;
+      const sanitizedDays =
+        rawDays === null || rawDays === undefined || Number.isNaN(Number(rawDays)) || Number(rawDays) <= 0
+          ? null
+          : Math.max(1, Math.min(60, Math.floor(Number(rawDays))));
+
+      const hhmm = (v?: string) => {
+        const s = (v || '').trim();
+        return /^(\d{2}):(\d{2})$/.test(s) ? s : '';
+      };
+
       const payload = {
         uid,
         fullName: modalUser.fullName.trim().slice(0, 120),
@@ -154,8 +179,15 @@ export function AdminUsersTab({ admin, users, hospitals, settings, onRefresh }: 
         aerbNocNumber: (modalUser.aerbNocNumber || '').trim().slice(0, 80),
         aerbNocValidUntil: (modalUser.aerbNocValidUntil || '').trim().slice(0, 16),
         orderValidUntil: (modalUser.orderValidUntil || '').trim().slice(0, 16),
-        orderWindowStart: (modalUser.orderWindowStart || '').trim().slice(0, 8),
-        orderWindowEnd: (modalUser.orderWindowEnd || '').trim().slice(0, 8),
+        orderWindowStart: hhmm(modalUser.orderWindowStart),
+        orderWindowEnd: hhmm(modalUser.orderWindowEnd),
+        allowPlaceOrder: modalUser.allowPlaceOrder !== false,
+        customPlacementCutoff: hhmm(modalUser.customPlacementCutoff),
+        customAllowedDaysAhead: sanitizedDays,
+        allowUpdateOrder: modalUser.allowUpdateOrder !== false,
+        customUpdateCutoff: hhmm(modalUser.customUpdateCutoff),
+        allowCancelOrder: modalUser.allowCancelOrder !== false,
+        customCancelCutoff: hhmm(modalUser.customCancelCutoff),
         updatedAt: serverTimestamp(),
       };
 
@@ -203,6 +235,13 @@ export function AdminUsersTab({ admin, users, hospitals, settings, onRefresh }: 
         'Order Valid Until': u.orderValidUntil || '',
         'Order Window Start': u.orderWindowStart || '',
         'Order Window End': u.orderWindowEnd || '',
+        'Allow Place Order': u.allowPlaceOrder !== false ? 'Yes' : 'No',
+        'Custom Place Cutoff': u.customPlacementCutoff || '',
+        'Custom Max Days Ahead': u.customAllowedDaysAhead ?? '',
+        'Allow Update Order': u.allowUpdateOrder !== false ? 'Yes' : 'No',
+        'Custom Update Cutoff': u.customUpdateCutoff || '',
+        'Allow Cancel Order': u.allowCancelOrder !== false ? 'Yes' : 'No',
+        'Custom Cancel Cutoff': u.customCancelCutoff || '',
       }))
     );
   }
@@ -304,6 +343,7 @@ export function AdminUsersTab({ admin, users, hospitals, settings, onRefresh }: 
               <th className="py-3 px-4 font-medium">Role</th>
               <th className="py-3 px-4 font-medium">Assigned Hospitals</th>
               <th className="py-3 px-4 font-medium">AERB NOC & Validity</th>
+              <th className="py-3 px-4 font-medium">Order Rules</th>
               <th className="py-3 px-4 font-medium">Status</th>
               <th className="py-3 px-4 font-medium text-right">Actions</th>
             </tr>
@@ -355,6 +395,39 @@ export function AdminUsersTab({ admin, users, hospitals, settings, onRefresh }: 
                     </div>
                   )}
                 </td>
+                <td className="py-3 px-4 whitespace-nowrap">
+                  {u.role === 'Admin' ? (
+                    <span className="text-[#5F6368]">Full access</span>
+                  ) : (
+                    <div className="space-y-0.5 text-[11px]">
+                      <div className={u.allowPlaceOrder === false ? 'text-red-700 font-semibold' : 'text-[#202124]'}>
+                        Place:{' '}
+                        {u.allowPlaceOrder === false
+                          ? 'Blocked'
+                          : u.customPlacementCutoff
+                          ? `≤ ${formatTime12h(u.customPlacementCutoff)}`
+                          : `Global (${formatTime12h(settings.placementCutoff)})`}
+                        {u.allowPlaceOrder !== false && u.customAllowedDaysAhead ? ` · ${u.customAllowedDaysAhead}d` : ''}
+                      </div>
+                      <div className={u.allowUpdateOrder === false ? 'text-red-700 font-semibold' : 'text-[#5F6368]'}>
+                        Update:{' '}
+                        {u.allowUpdateOrder === false
+                          ? 'Blocked'
+                          : u.customUpdateCutoff
+                          ? `≤ ${formatTime12h(u.customUpdateCutoff)}`
+                          : 'Global'}
+                      </div>
+                      <div className={u.allowCancelOrder === false ? 'text-red-700 font-semibold' : 'text-[#5F6368]'}>
+                        Cancel:{' '}
+                        {u.allowCancelOrder === false
+                          ? 'Blocked'
+                          : u.customCancelCutoff
+                          ? `≤ ${formatTime12h(u.customCancelCutoff)}`
+                          : 'Global'}
+                      </div>
+                    </div>
+                  )}
+                </td>
                 <td className="py-3 px-4">
                   <UserStatusLabel status={u.status} />
                 </td>
@@ -400,7 +473,7 @@ export function AdminUsersTab({ admin, users, hospitals, settings, onRefresh }: 
             })}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={7} className="py-8 text-center text-[#5F6368]">No users match your filters.</td>
+                <td colSpan={8} className="py-8 text-center text-[#5F6368]">No users match your filters.</td>
               </tr>
             )}
           </tbody>
@@ -485,9 +558,9 @@ export function AdminUsersTab({ admin, users, hospitals, settings, onRefresh }: 
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-gray-100 space-y-3">
+              <div className="pt-3 border-t border-gray-100 space-y-4">
                 <div className="text-xs font-semibold text-[#202124]">
-                  AERB NOC & Client Ordering Validity
+                  AERB NOC & Per-Client Order / Update / Cancel Rules
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
@@ -509,32 +582,218 @@ export function AdminUsersTab({ admin, users, hospitals, settings, onRefresh }: 
                       className="w-full px-3 py-2 text-xs font-mono border border-gray-300 rounded-lg"
                     />
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[#5F6368] mb-1">Order Validity Until (optional)</label>
-                    <input
-                      type="date"
-                      value={modalUser.orderValidUntil || ''}
-                      onChange={(e) => setModalUser({ ...modalUser, orderValidUntil: e.target.value })}
-                      className="w-full px-3 py-2 text-xs font-mono border border-gray-300 rounded-lg"
-                    />
+                </div>
+
+                {/* Place Order Rules */}
+                <div className="p-3.5 rounded-lg bg-[#F7F8FA] border border-gray-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#202124]">Place Order Rules</span>
+                    <label className="inline-flex items-center gap-2 text-xs font-medium text-[#202124] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={modalUser.allowPlaceOrder !== false}
+                        onChange={(e) => setModalUser({ ...modalUser, allowPlaceOrder: e.target.checked })}
+                        className="accent-[#D71920]"
+                      />
+                      Allow placing orders
+                    </label>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     <div>
-                      <label className="block text-xs font-medium text-[#5F6368] mb-1">Order Window Start</label>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <label className="block text-[11px] font-medium text-[#5F6368]">
+                          Daily Cutoff (blank = global {formatTime12h(settings.placementCutoff)})
+                        </label>
+                        {modalUser.customPlacementCutoff && (
+                          <button
+                            type="button"
+                            onClick={() => setModalUser({ ...modalUser, customPlacementCutoff: '' })}
+                            className="text-[11px] font-medium text-[#D71920] hover:underline shrink-0 cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="time"
+                        value={modalUser.customPlacementCutoff || ''}
+                        onChange={(e) => setModalUser({ ...modalUser, customPlacementCutoff: e.target.value })}
+                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-gray-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <label className="block text-[11px] font-medium text-[#5F6368]">
+                          Max Days Ahead (1–60, blank = {settings.allowedOrderDaysAhead})
+                        </label>
+                        {modalUser.customAllowedDaysAhead !== null && modalUser.customAllowedDaysAhead !== undefined && (
+                          <button
+                            type="button"
+                            onClick={() => setModalUser({ ...modalUser, customAllowedDaysAhead: null })}
+                            className="text-[11px] font-medium text-[#D71920] hover:underline shrink-0 cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="number"
+                        min={1}
+                        max={60}
+                        placeholder={String(settings.allowedOrderDaysAhead)}
+                        value={modalUser.customAllowedDaysAhead ?? ''}
+                        onChange={(e) =>
+                          setModalUser({
+                            ...modalUser,
+                            customAllowedDaysAhead: e.target.value ? Number(e.target.value) : null,
+                          })
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-gray-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <label className="block text-[11px] font-medium text-[#5F6368]">Order Validity Until (optional)</label>
+                        {modalUser.orderValidUntil && (
+                          <button
+                            type="button"
+                            onClick={() => setModalUser({ ...modalUser, orderValidUntil: '' })}
+                            className="text-[11px] font-medium text-[#D71920] hover:underline shrink-0 cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="date"
+                        value={modalUser.orderValidUntil || ''}
+                        onChange={(e) => setModalUser({ ...modalUser, orderValidUntil: e.target.value })}
+                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-gray-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <label className="block text-[11px] font-medium text-[#5F6368]">Order Window Start</label>
+                        {modalUser.orderWindowStart && (
+                          <button
+                            type="button"
+                            onClick={() => setModalUser({ ...modalUser, orderWindowStart: '' })}
+                            className="text-[11px] font-medium text-[#D71920] hover:underline shrink-0 cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
                       <input
                         type="time"
                         value={modalUser.orderWindowStart || ''}
                         onChange={(e) => setModalUser({ ...modalUser, orderWindowStart: e.target.value })}
-                        className="w-full px-2.5 py-2 text-xs font-mono border border-gray-300 rounded-lg"
+                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-gray-300 rounded-lg"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-[#5F6368] mb-1">Order Window End</label>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <label className="block text-[11px] font-medium text-[#5F6368]">Order Window End</label>
+                        {modalUser.orderWindowEnd && (
+                          <button
+                            type="button"
+                            onClick={() => setModalUser({ ...modalUser, orderWindowEnd: '' })}
+                            className="text-[11px] font-medium text-[#D71920] hover:underline shrink-0 cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
                       <input
                         type="time"
                         value={modalUser.orderWindowEnd || ''}
                         onChange={(e) => setModalUser({ ...modalUser, orderWindowEnd: e.target.value })}
-                        className="w-full px-2.5 py-2 text-xs font-mono border border-gray-300 rounded-lg"
+                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-gray-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
+                  {modalUser.orderWindowStart &&
+                    modalUser.orderWindowEnd &&
+                    modalUser.orderWindowEnd !== '00:00' &&
+                    modalUser.orderWindowStart >= modalUser.orderWindowEnd && (
+                      <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
+                        Order Window Start should be earlier than Order Window End (or use 11:59 PM / 12:00 AM for end of day, or click Clear on both to keep ordering open all day).
+                      </div>
+                    )}
+                </div>
+
+                {/* Update & Cancel Order Rules */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="p-3.5 rounded-lg bg-[#F7F8FA] border border-gray-200 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#202124]">Update Order Rules</span>
+                      <label className="inline-flex items-center gap-2 text-xs font-medium text-[#202124] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={modalUser.allowUpdateOrder !== false}
+                          onChange={(e) => setModalUser({ ...modalUser, allowUpdateOrder: e.target.checked })}
+                          className="accent-[#D71920]"
+                        />
+                        Allow update
+                      </label>
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <label className="block text-[11px] font-medium text-[#5F6368]">
+                          Daily Cutoff (blank = global {formatTime12h(settings.updateCutoff)})
+                        </label>
+                        {modalUser.customUpdateCutoff && (
+                          <button
+                            type="button"
+                            onClick={() => setModalUser({ ...modalUser, customUpdateCutoff: '' })}
+                            className="text-[11px] font-medium text-[#D71920] hover:underline shrink-0 cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="time"
+                        value={modalUser.customUpdateCutoff || ''}
+                        onChange={(e) => setModalUser({ ...modalUser, customUpdateCutoff: e.target.value })}
+                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-gray-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 rounded-lg bg-[#F7F8FA] border border-gray-200 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#202124]">Cancel Order Rules</span>
+                      <label className="inline-flex items-center gap-2 text-xs font-medium text-[#202124] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={modalUser.allowCancelOrder !== false}
+                          onChange={(e) => setModalUser({ ...modalUser, allowCancelOrder: e.target.checked })}
+                          className="accent-[#D71920]"
+                        />
+                        Allow cancel
+                      </label>
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <label className="block text-[11px] font-medium text-[#5F6368]">
+                          Daily Cutoff (blank = global {formatTime12h(settings.cancelCutoff)})
+                        </label>
+                        {modalUser.customCancelCutoff && (
+                          <button
+                            type="button"
+                            onClick={() => setModalUser({ ...modalUser, customCancelCutoff: '' })}
+                            className="text-[11px] font-medium text-[#D71920] hover:underline shrink-0 cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="time"
+                        value={modalUser.customCancelCutoff || ''}
+                        onChange={(e) => setModalUser({ ...modalUser, customCancelCutoff: e.target.value })}
+                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-gray-300 rounded-lg"
                       />
                     </div>
                   </div>

@@ -30,6 +30,7 @@ import {
   type WebhookEventType,
 } from './types';
 import {
+  buildClientValidityPayload,
   exportToCsv,
   generateEventId,
   generateLotId,
@@ -60,14 +61,7 @@ export async function checkOrderCutoff(params: {
   orderDate: string;
   settings: SystemSettingsRecord;
   orderStatus?: OrderStatus;
-  clientValidity?: {
-    role: string;
-    aerbNocNumber?: string;
-    aerbNocValidUntil?: string;
-    orderValidUntil?: string;
-    orderWindowStart?: string;
-    orderWindowEnd?: string;
-  };
+  clientValidity?: ReturnType<typeof buildClientValidityPayload>;
 }): Promise<CutoffCheckResult> {
   const { action, orderDate, settings, orderStatus = 'Submitted', clientValidity } = params;
   try {
@@ -207,9 +201,11 @@ export async function syncOrderToGoogleSheets(params: {
     totalLots: number;
     status: OrderStatus;
     cancelReason?: string;
+    updateStatus?: string;
   };
   lots: Array<{
     lotId: string;
+    lotNumber?: number;
     hospitalName: string;
     productName: string;
     quantity: number;
@@ -224,6 +220,7 @@ export async function syncOrderToGoogleSheets(params: {
   const { order, lots, settings, mode = 'sync' } = params;
   const [subDate = '', subTimeRaw = ''] = (order.submittedAtIso || '').split('T');
   const subTime = subTimeRaw.slice(0, 8);
+  const updateStatusVal = order.updateStatus || '';
 
   try {
     const res = await fetch('/api/sheets/sync', {
@@ -234,6 +231,8 @@ export async function syncOrderToGoogleSheets(params: {
         googleSheetId: settings.googleSheetId,
         ordersSheetName: settings.ordersSheetName || 'ORDERS',
         lotsSheetName: settings.lotsSheetName || 'ORDER LOTS',
+        clientsSheetName: settings.clientsSheetName || 'CLIENTS',
+        hospitalsSheetName: settings.hospitalsSheetName || 'HOSPITALS',
         mode,
         orderRow: {
           order_id: order.orderId,
@@ -248,8 +247,9 @@ export async function syncOrderToGoogleSheets(params: {
           order_status: order.status,
           last_updated: getZonedIsoOffset(settings.timezone),
           cancellation_status: order.status === 'Cancelled' ? order.cancelReason || 'Cancelled' : '',
+          update_status: updateStatusVal,
         },
-        lotRows: lots.map((l) => ({
+        lotRows: lots.map((l, idx) => ({
           lot_id: l.lotId,
           order_id: order.orderId,
           order_date: order.orderDate,
@@ -266,6 +266,8 @@ export async function syncOrderToGoogleSheets(params: {
           update_date: getZonedIsoOffset(settings.timezone),
           cancellation_status: l.status === 'Cancelled' ? 'Cancelled' : '',
           remarks: l.remarks || '',
+          update_status: updateStatusVal,
+          lot_number: l.lotNumber ?? idx + 1,
         })),
       }),
     });
@@ -324,6 +326,13 @@ interface RawImportedClient {
   orderValidUntil?: string;
   orderWindowStart?: string;
   orderWindowEnd?: string;
+  allowPlaceOrder?: boolean;
+  customPlacementCutoff?: string;
+  customAllowedDaysAhead?: number;
+  allowUpdateOrder?: boolean;
+  customUpdateCutoff?: string;
+  allowCancelOrder?: boolean;
+  customCancelCutoff?: string;
 }
 
 export async function syncMastersFromGoogleSheet(params: {
@@ -331,10 +340,29 @@ export async function syncMastersFromGoogleSheet(params: {
   settings: SystemSettingsRecord;
   existingHospitals: HospitalRecord[];
   existingUsers: UserProfile[];
-  fetchMode?: 'csv' | 'webhook';
+  fetchMode?: 'auto' | 'csv' | 'webhook' | 'csv-upload';
+  clientsCsv?: string;
+  hospitalsCsv?: string;
 }): Promise<SheetMasterSyncSummary> {
-  const { admin, settings, existingHospitals, existingUsers, fetchMode = 'csv' } = params;
-  if (!settings.googleSheetId && fetchMode === 'csv') {
+  const {
+    admin,
+    settings,
+    existingHospitals,
+    existingUsers,
+    fetchMode = 'auto',
+    clientsCsv = '',
+    hospitalsCsv = '',
+  } = params;
+
+  const hasAppsScriptUrl = Boolean((settings.googleSheetsWebhookUrl || '').trim());
+  const effectiveMode: 'csv' | 'webhook' | 'csv-upload' =
+    fetchMode === 'auto'
+      ? hasAppsScriptUrl
+        ? 'webhook'
+        : 'csv'
+      : fetchMode;
+
+  if (!settings.googleSheetId && effectiveMode === 'csv') {
     return {
       ok: false,
       hospitalsCreated: 0,
@@ -342,7 +370,7 @@ export async function syncMastersFromGoogleSheet(params: {
       clientsCreated: 0,
       clientsUpdated: 0,
       warnings: [],
-      message: 'Configure your Google Sheet ID or URL first under Admin Panel → Cutoffs & Sheets.',
+      message: 'Configure your Google Sheet ID / URL (or Apps Script URL) first under Admin Panel → Cutoffs & Sheets.',
     };
   }
 
@@ -362,8 +390,10 @@ export async function syncMastersFromGoogleSheet(params: {
         googleSheetId: settings.googleSheetId,
         clientsSheetName: settings.clientsSheetName || 'CLIENTS',
         hospitalsSheetName: settings.hospitalsSheetName || 'HOSPITALS',
-        fetchMode,
+        fetchMode: effectiveMode,
         webhookUrl: settings.googleSheetsWebhookUrl || '',
+        clientsCsv,
+        hospitalsCsv,
       }),
     });
     data = await res.json();
@@ -506,6 +536,16 @@ export async function syncMastersFromGoogleSheet(params: {
         orderValidUntil: (c.orderValidUntil || existing?.orderValidUntil || '').trim().slice(0, 16),
         orderWindowStart: (c.orderWindowStart || existing?.orderWindowStart || '').trim().slice(0, 8),
         orderWindowEnd: (c.orderWindowEnd || existing?.orderWindowEnd || '').trim().slice(0, 8),
+        allowPlaceOrder: typeof c.allowPlaceOrder === 'boolean' ? c.allowPlaceOrder : (existing?.allowPlaceOrder !== false),
+        customPlacementCutoff: (c.customPlacementCutoff || existing?.customPlacementCutoff || '').trim().slice(0, 8),
+        customAllowedDaysAhead:
+          typeof c.customAllowedDaysAhead === 'number'
+            ? c.customAllowedDaysAhead
+            : (existing?.customAllowedDaysAhead ?? null),
+        allowUpdateOrder: typeof c.allowUpdateOrder === 'boolean' ? c.allowUpdateOrder : (existing?.allowUpdateOrder !== false),
+        customUpdateCutoff: (c.customUpdateCutoff || existing?.customUpdateCutoff || '').trim().slice(0, 8),
+        allowCancelOrder: typeof c.allowCancelOrder === 'boolean' ? c.allowCancelOrder : (existing?.allowCancelOrder !== false),
+        customCancelCutoff: (c.customCancelCutoff || existing?.customCancelCutoff || '').trim().slice(0, 8),
         updatedAt: serverTimestamp(),
       };
 
@@ -579,6 +619,13 @@ export function downloadClientsSheetTemplate() {
       'Order Valid Until': '2027-03-31',
       'Order Window Start': '08:00',
       'Order Window End': '21:00',
+      'Allow Place Order': 'Yes',
+      'Custom Place Cutoff': '10:00',
+      'Custom Max Days Ahead': '7',
+      'Allow Update Order': 'Yes',
+      'Custom Update Cutoff': '18:00',
+      'Allow Cancel Order': 'Yes',
+      'Custom Cancel Cutoff': '17:00',
     },
   ]);
 }
@@ -765,6 +812,18 @@ export async function ensureInitialMasterData(adminUid: string, adminName: strin
 // Order Submission, Update, Cancellation (Atomic Batch + Webhooks + Sheets)
 // ---------------------------------------------------------------------------
 
+async function resolveFreshSettings(fallback: SystemSettingsRecord): Promise<SystemSettingsRecord> {
+  try {
+    const snap = await getDoc(doc(db, 'systemSettings', 'global'));
+    if (snap.exists()) {
+      return { ...fallback, ...(snap.data() as Partial<SystemSettingsRecord>) };
+    }
+  } catch {
+    // Fall back to caller-supplied settings if read fails
+  }
+  return fallback;
+}
+
 export interface SubmitOrderResult {
   orderId: string;
   eventId: string;
@@ -778,6 +837,7 @@ export interface SubmitOrderResult {
   }>;
   webhookStatus: 'Pending' | 'Delivered' | 'Failed' | 'Disabled';
   sheetsSyncStatus: 'Pending' | 'Synced' | 'Failed' | 'Not Configured';
+  sheetsSyncMessage?: string;
   submittedAtIso: string;
 }
 
@@ -806,14 +866,7 @@ export async function submitOrderWithLots(params: {
     action: 'place',
     orderDate,
     settings,
-    clientValidity: {
-      role: user.role,
-      aerbNocNumber: user.aerbNocNumber,
-      aerbNocValidUntil: user.aerbNocValidUntil,
-      orderValidUntil: user.orderValidUntil,
-      orderWindowStart: user.orderWindowStart,
-      orderWindowEnd: user.orderWindowEnd,
-    },
+    clientValidity: buildClientValidityPayload(user),
   });
   if (!cutoff.allowed) {
     throw new Error(cutoff.reason);
@@ -881,6 +934,7 @@ export async function submitOrderWithLots(params: {
     });
     return {
       lotId,
+      lotNumber,
       hospitalName: lot.hospitalName || '',
       productName: lot.productName,
       quantity: qty,
@@ -934,6 +988,8 @@ export async function submitOrderWithLots(params: {
     })),
   };
 
+  const freshSettings = await resolveFreshSettings(settings);
+
   // Fire webhook and Google Sheets sync in parallel without blocking order confirmation indefinitely
   const [whResult, sheetsResult] = await Promise.all([
     dispatchWebhookEvent({ eventType: 'order.created', orderId, payload: webhookPayload }),
@@ -950,7 +1006,7 @@ export async function submitOrderWithLots(params: {
         status: 'Submitted',
       },
       lots: savedLots,
-      settings,
+      settings: freshSettings,
     }),
   ]);
 
@@ -970,6 +1026,7 @@ export async function submitOrderWithLots(params: {
     lots: savedLots,
     webhookStatus: whResult.status,
     sheetsSyncStatus: sheetsResult.status,
+    sheetsSyncMessage: sheetsResult.message,
     submittedAtIso,
   };
 }
@@ -991,6 +1048,7 @@ export async function updateOrderWithLots(params: {
       orderDate: order.orderDate,
       settings,
       orderStatus: order.status,
+      clientValidity: buildClientValidityPayload(user),
     });
     if (!cutoff.allowed) {
       throw new Error(cutoff.reason);
@@ -1051,6 +1109,7 @@ export async function updateOrderWithLots(params: {
 
     return {
       lotId,
+      lotNumber,
       hospitalName: draft.hospitalName || '',
       productName: draft.productName,
       quantity: qty,
@@ -1128,6 +1187,8 @@ export async function updateOrderWithLots(params: {
     changes,
   };
 
+  const freshSettings = await resolveFreshSettings(settings);
+
   const [whResult, sheetsResult] = await Promise.all([
     dispatchWebhookEvent({ eventType: 'order.updated', orderId: order.orderId, payload: webhookPayload }),
     syncOrderToGoogleSheets({
@@ -1141,9 +1202,10 @@ export async function updateOrderWithLots(params: {
         organization: order.organization || '',
         totalLots: finalLots.length,
         status: order.status,
+        updateStatus: 'Updated',
       },
       lots: finalLots,
-      settings,
+      settings: freshSettings,
     }),
   ]);
 
@@ -1176,6 +1238,7 @@ export async function cancelOrderWithLots(params: {
       orderDate: order.orderDate,
       settings,
       orderStatus: order.status,
+      clientValidity: buildClientValidityPayload(user),
     });
     if (!cutoff.allowed) {
       throw new Error(cutoff.reason);
@@ -1246,6 +1309,8 @@ export async function cancelOrderWithLots(params: {
     })),
   };
 
+  const freshSettings = await resolveFreshSettings(settings);
+
   const [whResult, sheetsResult] = await Promise.all([
     dispatchWebhookEvent({ eventType: 'order.cancelled', orderId: order.orderId, payload: webhookPayload }),
     syncOrderToGoogleSheets({
@@ -1261,8 +1326,9 @@ export async function cancelOrderWithLots(params: {
         status: 'Cancelled',
         cancelReason: reason,
       },
-      lots: lots.map((l) => ({
+      lots: lots.map((l, idx) => ({
         lotId: l.lotId,
+        lotNumber: l.lotNumber || idx + 1,
         hospitalName: l.hospitalName || '',
         productName: l.productName,
         quantity: l.quantity,
@@ -1271,7 +1337,7 @@ export async function cancelOrderWithLots(params: {
         status: 'Cancelled',
         remarks: l.remarks || '',
       })),
-      settings,
+      settings: freshSettings,
     }),
   ]);
 
@@ -1286,6 +1352,53 @@ export async function cancelOrderWithLots(params: {
   }
 
   return { webhookStatus: whResult.status, sheetsSyncStatus: sheetsResult.status };
+}
+
+export async function retryOrderSheetsSync(params: {
+  order: OrderRecord;
+  lots: OrderLotRecord[];
+  settings: SystemSettingsRecord;
+}): Promise<{ status: 'Synced' | 'Failed' | 'Not Configured'; message: string }> {
+  const { order, lots, settings } = params;
+  const freshSettings = await resolveFreshSettings(settings);
+  const res = await syncOrderToGoogleSheets({
+    order: {
+      orderId: order.orderId,
+      orderDate: order.orderDate,
+      submittedAtIso: order.submittedAtIso || getZonedIsoOffset(freshSettings.timezone),
+      userName: order.userName,
+      userMobile: order.userMobile,
+      userEmail: order.userEmail || '',
+      organization: order.organization || '',
+      totalLots: lots.length || order.totalLots,
+      status: order.status,
+      cancelReason: order.cancelReason,
+    },
+    lots: lots.map((l, idx) => ({
+      lotId: l.lotId,
+      lotNumber: l.lotNumber || idx + 1,
+      hospitalName: l.hospitalName || '',
+      productName: l.productName,
+      quantity: l.quantity,
+      unit: l.unit,
+      calibrationTime: l.calibrationTime || '',
+      status: l.status,
+      remarks: l.remarks || '',
+    })),
+    settings: freshSettings,
+    mode: 'sync',
+  });
+
+  try {
+    await updateDoc(doc(db, 'orders', order.orderId), {
+      sheetsSyncStatus: res.status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Best-effort status badge update
+  }
+
+  return { status: res.status, message: res.message };
 }
 
 export async function adminChangeOrderStatus(params: {

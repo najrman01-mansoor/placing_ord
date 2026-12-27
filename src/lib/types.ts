@@ -38,6 +38,13 @@ export interface UserProfile {
   orderValidUntil?: string; // YYYY-MM-DD
   orderWindowStart?: string; // HH:mm (IST)
   orderWindowEnd?: string; // HH:mm (IST)
+  allowPlaceOrder?: boolean; // default true
+  customPlacementCutoff?: string; // HH:mm (IST) overrides global placementCutoff
+  customAllowedDaysAhead?: number | null; // overrides global allowedOrderDaysAhead
+  allowUpdateOrder?: boolean; // default true
+  customUpdateCutoff?: string; // HH:mm (IST) overrides global updateCutoff
+  allowCancelOrder?: boolean; // default true
+  customCancelCutoff?: string; // HH:mm (IST) overrides global cancelCutoff
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }

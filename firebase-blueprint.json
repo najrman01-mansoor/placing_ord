@@ -23,6 +23,13 @@
         "orderValidUntil": { "type": "string", "maxLength": 16 },
         "orderWindowStart": { "type": "string", "maxLength": 8 },
         "orderWindowEnd": { "type": "string", "maxLength": 8 },
+        "allowPlaceOrder": { "type": "boolean" },
+        "customPlacementCutoff": { "type": "string", "maxLength": 8 },
+        "customAllowedDaysAhead": { "type": "number" },
+        "allowUpdateOrder": { "type": "boolean" },
+        "customUpdateCutoff": { "type": "string", "maxLength": 8 },
+        "allowCancelOrder": { "type": "boolean" },
+        "customCancelCutoff": { "type": "string", "maxLength": 8 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
