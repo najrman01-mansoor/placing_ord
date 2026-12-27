@@ -215,7 +215,7 @@ export async function syncOrderToGoogleSheets(params: {
     remarks: string;
   }>;
   settings: SystemSettingsRecord;
-  mode?: 'sync' | 'test';
+  mode?: 'sync' | 'test' | 'recount';
 }): Promise<{ status: 'Synced' | 'Failed' | 'Not Configured'; message: string; syncedAt?: string }> {
   const { order, lots, settings, mode = 'sync' } = params;
   const [subDate = '', subTimeRaw = ''] = (order.submittedAtIso || '').split('T');

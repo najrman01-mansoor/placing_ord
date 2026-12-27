@@ -88,6 +88,16 @@ var DEFAULT_HEADERS = {
     'Contact Phone',
     'Active',
   ],
+  summary: [
+    'Order Date',
+    'Client Name',
+    'Mobile Number',
+    'Product',
+    'Total Lots',
+    'Total Quantity',
+    'Unit',
+    'Cancelled Lots',
+  ],
 };
 
 function jsonResponse(obj) {
@@ -117,6 +127,46 @@ function getTargetSpreadsheet(spreadsheetId) {
   return bound;
 }
 
+function ensureCapacity(sheet, neededRows, neededCols) {
+  if (neededRows && sheet.getMaxRows() < neededRows) {
+    sheet.insertRowsAfter(sheet.getMaxRows(), neededRows - sheet.getMaxRows());
+  }
+  if (neededCols && sheet.getMaxColumns() < neededCols) {
+    sheet.insertColumnsAfter(sheet.getMaxColumns(), neededCols - sheet.getMaxColumns());
+  }
+}
+
+function getHeaderIndexMap(sheet) {
+  var lastCol = Math.max(1, sheet.getLastColumn());
+  var rawHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  var map = {};
+  for (var i = 0; i < rawHeaders.length; i++) {
+    var key = String(rawHeaders[i] || '').trim().toLowerCase();
+    if (key) map[key] = i;
+  }
+  return map;
+}
+
+function normalizeDateCell(cell, tz) {
+  if (cell instanceof Date) {
+    return Utilities.formatDate(cell, tz, 'yyyy-MM-dd');
+  }
+  var s = String(cell || '').trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  var m = /^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/.exec(s);
+  if (m) {
+    return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+  }
+  return s;
+}
+
+function normalizeClientKey(mobileVal, nameVal) {
+  var digits = String(mobileVal || '').replace(/\D/g, '');
+  if (digits.length >= 7) return digits.slice(-10);
+  return String(nameVal || '').trim().toLowerCase();
+}
+
 function ensureSheet(ss, tabName, headers) {
   var name = String(tabName || '').trim();
   if (!name) return null;
@@ -125,6 +175,7 @@ function ensureSheet(ss, tabName, headers) {
     sheet = ss.insertSheet(name);
   }
   if (sheet.getLastRow() === 0 && headers && headers.length > 0) {
+    ensureCapacity(sheet, 1, headers.length);
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
     sheet.getRange(1, 1, 1, headers.length)
       .setFontWeight('bold')
@@ -142,6 +193,7 @@ function ensureSheet(ss, tabName, headers) {
     });
     if (missing.length > 0) {
       var startCol = sheet.getLastColumn() + 1;
+      ensureCapacity(sheet, 1, startCol + missing.length - 1);
       sheet.getRange(1, startCol, 1, missing.length)
         .setValues([missing])
         .setFontWeight('bold')
@@ -268,16 +320,132 @@ function replaceLotRowsForOrder(sheet, orderId, lotRows, orderUpdateStatus) {
   });
 
   var startRow = sheet.getLastRow() + 1;
+  ensureCapacity(sheet, startRow + values.length - 1, values[0].length);
   sheet.getRange(startRow, 1, values.length, values[0].length).setValues(values);
+}
+
+/**
+ * Counts Lot Number sequentially (1, 2, 3...) by (Order Date + Product + Client)
+ * across all active (non-Cancelled) rows in ORDER LOTS, and refreshes LOT SUMMARY tab.
+ */
+function recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab) {
+  var lotsSheet = ensureSheet(ss, lotsTab, DEFAULT_HEADERS.lots);
+  var summarySheet = ensureSheet(ss, summaryTab, DEFAULT_HEADERS.summary);
+  var tz = ss.getSpreadsheetTimeZone() || 'Asia/Kolkata';
+
+  var lastRow = lotsSheet.getLastRow();
+  var lastCol = Math.max(1, lotsSheet.getLastColumn());
+  var summaryMap = {};
+  var activeRowsCounted = 0;
+
+  if (lastRow >= 2) {
+    var hMap = getHeaderIndexMap(lotsSheet);
+    var colDate = hMap['order date'];
+    var colName = hMap['person name'] !== undefined ? hMap['person name'] : hMap['client name'];
+    var colMobile = hMap['mobile number'] !== undefined ? hMap['mobile number'] : hMap['mobile'];
+    var colProduct = hMap['product'];
+    var colQty = hMap['order quantity'] !== undefined ? hMap['order quantity'] : hMap['quantity'];
+    var colUnit = hMap['unit'];
+    var colStatus = hMap['lot status'] !== undefined ? hMap['lot status'] : hMap['status'];
+    var colLotNum = hMap['lot number'];
+
+    var data = lotsSheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+    var lotNumOut = [];
+
+    for (var i = 0; i < data.length; i++) {
+      var row = data[i];
+      var orderDate = colDate !== undefined ? normalizeDateCell(row[colDate], tz) : '';
+      var personName = colName !== undefined ? String(row[colName] || '').trim() : '';
+      var mobile = colMobile !== undefined ? String(row[colMobile] || '').trim() : '';
+      var product = colProduct !== undefined ? String(row[colProduct] || '').trim() : '';
+      var qtyNum = colQty !== undefined ? (parseFloat(row[colQty]) || 0) : 0;
+      var unit = colUnit !== undefined ? String(row[colUnit] || '').trim() : '';
+      var status = colStatus !== undefined ? String(row[colStatus] || '').trim().toLowerCase() : '';
+
+      var hasKey = Boolean(orderDate || product || mobile || personName);
+      if (!hasKey) {
+        lotNumOut.push(['']);
+        continue;
+      }
+
+      var clientKey = normalizeClientKey(mobile, personName);
+      var groupKey = orderDate + '||' + product.toLowerCase() + '||' + clientKey;
+
+      if (!summaryMap[groupKey]) {
+        summaryMap[groupKey] = {
+          orderDate: orderDate,
+          clientName: personName || mobile || 'Unknown',
+          mobile: mobile,
+          product: product || 'Unspecified',
+          totalLots: 0,
+          totalQty: 0,
+          unit: unit,
+          cancelledLots: 0,
+        };
+      } else {
+        if (personName && summaryMap[groupKey].clientName === 'Unknown') {
+          summaryMap[groupKey].clientName = personName;
+        }
+        if (unit && !summaryMap[groupKey].unit) {
+          summaryMap[groupKey].unit = unit;
+        }
+      }
+
+      if (status === 'cancelled') {
+        summaryMap[groupKey].cancelledLots += 1;
+        lotNumOut.push(['']);
+      } else {
+        summaryMap[groupKey].totalLots += 1;
+        summaryMap[groupKey].totalQty += qtyNum;
+        activeRowsCounted += 1;
+        lotNumOut.push([summaryMap[groupKey].totalLots]);
+      }
+    }
+
+    if (colLotNum !== undefined && lotNumOut.length > 0) {
+      lotsSheet.getRange(2, colLotNum + 1, lotNumOut.length, 1).setValues(lotNumOut);
+    }
+  }
+
+  // Rewrite LOT SUMMARY tab with fresh counts grouped by Date + Product + Client
+  var existingSummaryRows = summarySheet.getLastRow();
+  if (existingSummaryRows >= 2) {
+    summarySheet.getRange(2, 1, existingSummaryRows - 1, Math.max(DEFAULT_HEADERS.summary.length, summarySheet.getLastColumn())).clearContent();
+  }
+
+  var keys = Object.keys(summaryMap).sort();
+  if (keys.length > 0) {
+    var summaryRows = keys.map(function (k) {
+      var s = summaryMap[k];
+      return [
+        s.orderDate,
+        s.clientName,
+        s.mobile,
+        s.product,
+        s.totalLots,
+        Math.round(s.totalQty * 1000) / 1000,
+        s.unit,
+        s.cancelledLots,
+      ];
+    });
+    ensureCapacity(summarySheet, summaryRows.length + 1, DEFAULT_HEADERS.summary.length);
+    summarySheet.getRange(2, 1, summaryRows.length, DEFAULT_HEADERS.summary.length).setValues(summaryRows);
+  }
+
+  return {
+    groups: keys.length,
+    activeLotsCounted: activeRowsCounted,
+  };
 }
 
 function doGet(e) {
   return jsonResponse({
     ok: true,
     service: 'SHREEJI Google Sheets Sync Bridge',
-    version: '1.1',
+    version: '1.2',
     columns_added: ['Update Status', 'Lot Number'],
-    message: 'Web app v1.1 is live. Connect this URL in Admin Panel -> Cutoffs & Sheets.',
+    features: ['lot_number_by_date_product_client', 'lot_summary_tab'],
+    message: 'Web app v1.2 is live. Lot Numbers count sequentially by Date + Product + Client and maintain the LOT SUMMARY tab.',
   });
 }
 
@@ -293,6 +461,7 @@ function doPost(e) {
     var lotsTab = sheetsCfg.lots_tab || payload.lots_tab || 'ORDER LOTS';
     var clientsTab = sheetsCfg.clients_tab || payload.clients_tab || 'CLIENTS';
     var hospitalsTab = sheetsCfg.hospitals_tab || payload.hospitals_tab || 'HOSPITALS';
+    var summaryTab = sheetsCfg.summary_tab || payload.summary_tab || 'LOT SUMMARY';
 
     var ss = getTargetSpreadsheet(payload.spreadsheet_id);
 
@@ -301,14 +470,29 @@ function doPost(e) {
       ensureSheet(ss, lotsTab, DEFAULT_HEADERS.lots);
       ensureSheet(ss, clientsTab, DEFAULT_HEADERS.clients);
       ensureSheet(ss, hospitalsTab, DEFAULT_HEADERS.hospitals);
+      var testRecount = recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab);
       return jsonResponse({
         ok: true,
-        version: '1.1',
+        version: '1.2',
         event: 'sheets.test',
         spreadsheet: ss.getName(),
-        tabs: [ordersTab, lotsTab, clientsTab, hospitalsTab],
+        tabs: [ordersTab, lotsTab, clientsTab, hospitalsTab, summaryTab],
         lots_headers: DEFAULT_HEADERS.lots,
-        message: 'Connected (Script v1.1)! Tabs & columns ready (including Update Status and Lot Number): ' + [ordersTab, lotsTab, clientsTab, hospitalsTab].join(', '),
+        summary_groups: testRecount.groups,
+        active_lots_counted: testRecount.activeLotsCounted,
+        message: 'Connected (Script v1.2)! All 5 tabs ready and ' + testRecount.activeLotsCounted + ' lot(s) counted across ' + testRecount.groups + ' Date/Product/Client group(s).',
+      });
+    }
+
+    if (event === 'sheets.recount_lots') {
+      var recountStats = recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab);
+      return jsonResponse({
+        ok: true,
+        version: '1.2',
+        event: 'sheets.recount_lots',
+        summary_groups: recountStats.groups,
+        active_lots_counted: recountStats.activeLotsCounted,
+        message: 'Recounted ' + recountStats.activeLotsCounted + ' active lot(s) by Date + Product + Client across ' + recountStats.groups + ' group(s). Updated "' + summaryTab + '" tab.',
       });
     }
 
@@ -339,11 +523,16 @@ function doPost(e) {
           payload.order_row.update_status || ''
         );
       }
+      var syncStats = recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab);
       return jsonResponse({
         ok: true,
+        version: '1.2',
         event: 'sheets.sync',
         order_id: payload.order_row ? payload.order_row.order_id : null,
         lots_written: Array.isArray(payload.lot_rows) ? payload.lot_rows.length : 0,
+        summary_groups: syncStats.groups,
+        active_lots_counted: syncStats.activeLotsCounted,
+        message: 'Order synced and Lot Numbers recounted by Date + Product + Client.',
       });
     }
 

@@ -177,6 +177,29 @@ export function AdminIntegrationsTab({
     setBusyId(null);
   }
 
+  async function recountSheetsLots() {
+    setBusyId('recount-lots');
+    setMsg(null);
+    const res = await syncOrderToGoogleSheets({
+      order: {
+        orderId: 'RECOUNT-LOTS',
+        orderDate: getZonedIsoOffset(settings.timezone).slice(0, 10),
+        submittedAtIso: getZonedIsoOffset(settings.timezone),
+        userName: admin.fullName,
+        userMobile: admin.mobile,
+        userEmail: admin.email || '',
+        organization: 'SHREEJI Lot Recount',
+        totalLots: 0,
+        status: 'Submitted',
+      },
+      lots: [],
+      settings: formSettings,
+      mode: 'recount',
+    });
+    setMsg({ ok: res.status === 'Synced', text: res.message || `Status: ${res.status}` });
+    setBusyId(null);
+  }
+
   async function loadAppsScriptText(): Promise<string> {
     setLoadingScript(true);
     try {
@@ -444,13 +467,16 @@ export function AdminIntegrationsTab({
               <div className="space-y-1">
                 <div className="text-xs font-bold text-[#202124] inline-flex items-center gap-1.5">
                   <Code2 className="w-4 h-4 text-[#D71920]" />
-                  Connect Google Sheet Easily (Built-in Google Apps Script)
+                  Connect Google Sheet Easily (Built-in Google Apps Script v1.2)
                 </div>
+                <p className="text-[11px] text-[#5F6368]">
+                  Automatically counts <strong>Lot Number</strong> (1, 2, 3...) by <strong>Order Date + Product + Client</strong> in <strong>ORDER LOTS</strong> (Cancelled lots stay blank) and maintains a live <strong>LOT SUMMARY</strong> tab.
+                </p>
                 <ol className="text-[11px] text-[#5F6368] list-decimal list-inside space-y-0.5">
                   <li>Open your Google Sheet → <strong>Extensions → Apps Script</strong>.</li>
                   <li>Delete old code, paste the script below, and click <strong>Save</strong>.</li>
-                  <li>Click <strong>Deploy → New deployment → Web app</strong> (Execute as: <strong>Me</strong>, Who has access: <strong>Anyone</strong>).</li>
-                  <li>Copy the <strong>/exec</strong> URL, paste it into the field above, click <strong>Save Settings &amp; Sheet</strong>, then click <strong>Test Sheets Sync</strong>.</li>
+                  <li>Click <strong>Deploy → New deployment → Web app</strong> (Execute as: <strong>Me</strong>, Who has access: <strong>Anyone</strong>). If updating an existing deployment, choose <strong>Manage deployments → Edit → Version: New version → Deploy</strong>.</li>
+                  <li>Copy the <strong>/exec</strong> URL, paste it above, click <strong>Save Settings &amp; Sheet</strong>, then click <strong>Test Sheets Sync</strong>.</li>
                 </ol>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -590,6 +616,10 @@ export function AdminIntegrationsTab({
             >
               <RefreshCcw className={`w-3.5 h-3.5 ${busyId === 'master-sync' ? 'animate-spin' : ''}`} />
               {busyId === 'master-sync' ? 'Syncing Sheet...' : 'Sync Clients & Hospitals'}
+            </button>
+            <button type="button" onClick={() => void recountSheetsLots()} disabled={busyId === 'recount-lots'} className="px-4 py-2 text-xs font-medium border border-gray-300 rounded-lg bg-white hover:bg-gray-50 disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer">
+              <RefreshCcw className={`w-3.5 h-3.5 ${busyId === 'recount-lots' ? 'animate-spin' : ''}`} />
+              {busyId === 'recount-lots' ? 'Recounting...' : 'Recount Lot Numbers'}
             </button>
             <button type="button" onClick={() => void testSheets()} disabled={busyId === 'sheets'} className="px-4 py-2 text-xs font-medium border border-gray-300 rounded-lg bg-white hover:bg-gray-50 inline-flex items-center gap-1.5 cursor-pointer">
               <Play className="w-3.5 h-3.5" /> Test Sheets Sync

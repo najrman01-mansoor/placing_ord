@@ -646,9 +646,16 @@ app.post('/api/sheets/sync', rateLimit(30), async (req: Request, res: Response) 
     });
   }
 
+  const eventName =
+    mode === 'test'
+      ? 'sheets.test'
+      : mode === 'recount'
+        ? 'sheets.recount_lots'
+        : 'sheets.sync';
+
   const now = getZonedNow('Asia/Kolkata');
   const payload = {
-    event: mode === 'test' ? 'sheets.test' : 'sheets.sync',
+    event: eventName,
     event_id: `SHS-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
     timestamp: now.isoOffset,
     timezone: 'Asia/Kolkata',
@@ -658,12 +665,18 @@ app.post('/api/sheets/sync', rateLimit(30), async (req: Request, res: Response) 
       lots_tab: String(lotsSheetName),
       clients_tab: String(clientsSheetName),
       hospitals_tab: String(hospitalsSheetName),
+      summary_tab: 'LOT SUMMARY',
     },
-    order_row: orderRow || null,
-    lot_rows: Array.isArray(lotRows) ? lotRows : [],
+    order_row: mode === 'recount' ? null : orderRow || null,
+    lot_rows: mode === 'recount' ? [] : Array.isArray(lotRows) ? lotRows : [],
   };
 
-  const result = await postJsonWithRetries(check.parsed.toString(), payload, mode === 'test' ? 1 : 2, payload.event_id);
+  const result = await postJsonWithRetries(
+    check.parsed.toString(),
+    payload,
+    mode === 'test' || mode === 'recount' ? 1 : 2,
+    payload.event_id
+  );
   let customMessage = result.success ? 'Synchronized with Google Sheets endpoint.' : result.errorMessage;
   if (result.success && result.responseBody) {
     try {
@@ -671,7 +684,7 @@ app.post('/api/sheets/sync', rateLimit(30), async (req: Request, res: Response) 
       if (parsedResp && parsedResp.ok === false) {
         const errMsg = String(parsedResp.error || 'Apps Script reported an error.');
         console.warn('[sheets/sync] Apps Script ok:false', mode, result.httpStatus, errMsg);
-        return res.status(mode === 'test' ? 200 : 502).json({
+        return res.status(mode === 'test' || mode === 'recount' ? 200 : 502).json({
           success: false,
           status: 'Failed',
           httpStatus: result.httpStatus,
@@ -682,12 +695,12 @@ app.post('/api/sheets/sync', rateLimit(30), async (req: Request, res: Response) 
       if (parsedResp && parsedResp.message) {
         customMessage = String(parsedResp.message);
       }
-      if (mode === 'test' && parsedResp && parsedResp.version !== '1.1') {
+      if (mode === 'test' && parsedResp && parsedResp.version !== '1.2') {
         return res.status(200).json({
           success: false,
           status: 'Failed',
           httpStatus: result.httpStatus,
-          message: 'Your Google Sheet is still running an OLD Apps Script version (without Update Status & Lot Number). Copy the latest Apps Script, paste it in Extensions → Apps Script, Save, then click Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy.',
+          message: 'Your Google Sheet is still running an older Apps Script version. Copy the latest v1.2 Apps Script (adds Lot Number counting by Date + Product + Client and LOT SUMMARY tab), paste it in Extensions → Apps Script, Save, then Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy.',
           syncedAt: now.isoOffset,
         });
       }
@@ -698,7 +711,7 @@ app.post('/api/sheets/sync', rateLimit(30), async (req: Request, res: Response) 
   if (!result.success) {
     console.warn('[sheets/sync] Delivery failed', mode, result.httpStatus, customMessage);
   }
-  const httpCode = result.success || mode === 'test' ? 200 : 502;
+  const httpCode = result.success || mode === 'test' || mode === 'recount' ? 200 : 502;
   return res.status(httpCode).json({
     success: result.success,
     status: result.success ? 'Synced' : 'Failed',
