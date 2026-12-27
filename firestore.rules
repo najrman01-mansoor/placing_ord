@@ -1,0 +1,543 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Core Helpers
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'najaruddinmansoor785@gmail.com';
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(userDocPath(request.auth.uid));
+    }
+
+    function currentUserData() {
+      return get(userDocPath(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() &&
+        hasUserDoc() &&
+        currentUserData().role == 'Admin' &&
+        currentUserData().status == 'Approved'
+      );
+    }
+
+    function isApprovedUser() {
+      return isBootstrappedAdmin() || (
+        isVerified() &&
+        hasUserDoc() &&
+        currentUserData().status == 'Approved'
+      );
+    }
+
+    function isAllowedLotHospital(data) {
+      return isAdmin() ||
+        !('hospitalId' in data) ||
+        data.hospitalId == '' ||
+        ('hospitalIds' in currentUserData() && data.hospitalId in currentUserData().hospitalIds);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOrderStatus(s) {
+      return s in ['Submitted', 'Confirmed', 'Processing', 'Dispatched', 'Delivered', 'Cancelled', 'Rejected'];
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validators
+    // -------------------------------------------------------------------------
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'mobile', 'status', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'fullName', 'mobile', 'email', 'designation', 'organization',
+          'hospitalIds', 'hospitalNames', 'hospitalAddress', 'city', 'state',
+          'status', 'role', 'aerbNocNumber', 'aerbNocValidUntil',
+          'orderValidUntil', 'orderWindowStart', 'orderWindowEnd',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && isValidString(data.fullName, 2, 120)
+        && isValidString(data.mobile, 7, 20)
+        && data.mobile.matches('^[0-9+\\-\\s]+$')
+        && isOptionalString(data, 'email', 160)
+        && isOptionalString(data, 'designation', 100)
+        && isOptionalString(data, 'organization', 160)
+        && (!('hospitalIds' in data) || (data.hospitalIds is list && data.hospitalIds.size() <= 30 && (data.hospitalIds.size() == 0 || data.hospitalIds[0] is string)))
+        && (!('hospitalNames' in data) || (data.hospitalNames is list && data.hospitalNames.size() <= 30 && (data.hospitalNames.size() == 0 || data.hospitalNames[0] is string)))
+        && isOptionalString(data, 'hospitalAddress', 300)
+        && isOptionalString(data, 'city', 80)
+        && isOptionalString(data, 'state', 80)
+        && data.status in ['Pending', 'Approved', 'Rejected', 'Suspended']
+        && data.role in ['Admin', 'Client', 'Hospital User']
+        && isOptionalString(data, 'aerbNocNumber', 80)
+        && isOptionalString(data, 'aerbNocValidUntil', 16)
+        && isOptionalString(data, 'orderValidUntil', 16)
+        && isOptionalString(data, 'orderWindowStart', 8)
+        && isOptionalString(data, 'orderWindowEnd', 8);
+    }
+
+    function isValidHospital(data) {
+      return data.keys().hasAll(['name', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'name', 'code', 'address', 'city', 'state',
+          'contactPerson', 'contactPhone', 'active', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.name, 2, 160)
+        && isOptionalString(data, 'code', 32)
+        && isOptionalString(data, 'address', 300)
+        && isOptionalString(data, 'city', 80)
+        && isOptionalString(data, 'state', 80)
+        && isOptionalString(data, 'contactPerson', 120)
+        && isOptionalString(data, 'contactPhone', 20)
+        && data.active is bool;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['name', 'code', 'active', 'displayOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'code', 'description', 'active', 'displayOrder', 'createdAt', 'updatedAt'])
+        && isValidString(data.name, 2, 100)
+        && isValidString(data.code, 1, 32)
+        && isOptionalString(data, 'description', 400)
+        && data.active is bool
+        && data.displayOrder is number
+        && data.displayOrder >= 0 && data.displayOrder <= 10000;
+    }
+
+    function isValidUnit(data) {
+      return data.keys().hasAll(['name', 'code', 'active', 'displayOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'code', 'active', 'displayOrder', 'createdAt', 'updatedAt'])
+        && isValidString(data.name, 1, 40)
+        && isValidString(data.code, 1, 20)
+        && data.active is bool
+        && data.displayOrder is number
+        && data.displayOrder >= 0 && data.displayOrder <= 1000;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'orderId', 'orderDate', 'userId', 'userName', 'userMobile',
+          'totalLots', 'status', 'idempotencyKey', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderId', 'orderDate', 'userId', 'userName', 'userMobile',
+          'userEmail', 'organization', 'hospitalIds', 'hospitalNames',
+          'totalLots', 'status', 'idempotencyKey', 'cancelReason',
+          'cancelledBy', 'cancelledAt', 'webhookStatus', 'sheetsSyncStatus',
+          'lastEventId', 'submittedAtIso', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.orderId)
+        && isValidString(data.orderDate, 10, 10)
+        && data.orderDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && isValidId(data.userId)
+        && isValidString(data.userName, 1, 120)
+        && isValidString(data.userMobile, 5, 20)
+        && isOptionalString(data, 'userEmail', 160)
+        && isOptionalString(data, 'organization', 160)
+        && (!('hospitalIds' in data) || (data.hospitalIds is list && data.hospitalIds.size() <= 7 && (data.hospitalIds.size() == 0 || data.hospitalIds[0] is string)))
+        && (!('hospitalNames' in data) || (data.hospitalNames is list && data.hospitalNames.size() <= 7 && (data.hospitalNames.size() == 0 || data.hospitalNames[0] is string)))
+        && data.totalLots is number
+        && data.totalLots >= 1 && data.totalLots <= 7
+        && isValidOrderStatus(data.status)
+        && isValidId(data.idempotencyKey)
+        && isOptionalString(data, 'cancelReason', 300)
+        && isOptionalString(data, 'cancelledBy', 120)
+        && isOptionalString(data, 'cancelledAt', 40)
+        && (!('webhookStatus' in data) || data.webhookStatus in ['Pending', 'Delivered', 'Failed', 'Disabled'])
+        && (!('sheetsSyncStatus' in data) || data.sheetsSyncStatus in ['Pending', 'Synced', 'Failed', 'Not Configured'])
+        && isOptionalString(data, 'lastEventId', 80)
+        && isOptionalString(data, 'submittedAtIso', 40);
+    }
+
+    function isValidOrderLot(data) {
+      return data.keys().hasAll([
+          'lotId', 'orderId', 'lotNumber', 'orderDate', 'userId', 'userName',
+          'userMobile', 'productId', 'productName', 'quantity', 'unit',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'lotId', 'orderId', 'lotNumber', 'orderDate', 'userId', 'userName',
+          'userMobile', 'hospitalId', 'hospitalName', 'productId', 'productName',
+          'quantity', 'unit', 'calibrationTime', 'status', 'remarks',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.lotId)
+        && isValidId(data.orderId)
+        && data.lotNumber is number && data.lotNumber >= 1 && data.lotNumber <= 7
+        && isValidString(data.orderDate, 10, 10)
+        && data.orderDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && isValidId(data.userId)
+        && isValidString(data.userName, 1, 120)
+        && isValidString(data.userMobile, 5, 20)
+        && isOptionalString(data, 'hospitalId', 128)
+        && isOptionalString(data, 'hospitalName', 160)
+        && isValidString(data.productId, 1, 128)
+        && isValidString(data.productName, 1, 100)
+        && data.quantity is number && data.quantity > 0 && data.quantity <= 1000000
+        && isValidString(data.unit, 1, 40)
+        && isOptionalString(data, 'calibrationTime', 16)
+        && isValidOrderStatus(data.status)
+        && isOptionalString(data, 'remarks', 300);
+    }
+
+    function isValidOrderAuditLog(data) {
+      return data.keys().hasAll(['orderId', 'userId', 'actorName', 'action', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['orderId', 'userId', 'actorName', 'action', 'summary', 'reason', 'changes', 'createdAt'])
+        && isValidId(data.orderId)
+        && isValidId(data.userId)
+        && isValidString(data.actorName, 1, 120)
+        && data.action in ['created', 'updated', 'cancelled', 'status_changed']
+        && isValidString(data.summary, 1, 500)
+        && isOptionalString(data, 'reason', 300)
+        && (!('changes' in data) || (data.changes is list && data.changes.size() <= 30));
+    }
+
+    function isValidWebhookConfig(data) {
+      return data.keys().hasAll(['eventType', 'label', 'url', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['eventType', 'label', 'url', 'active', 'updatedAt'])
+        && data.eventType in ['order.created', 'order.updated', 'order.cancelled', 'unauthorized.access', 'order.reminder']
+        && isValidString(data.label, 2, 120)
+        && data.url is string && data.url.size() <= 500
+        && data.active is bool;
+    }
+
+    function isValidWebhookLog(data) {
+      return data.keys().hasAll(['eventId', 'eventType', 'targetUrl', 'success', 'attemptCount', 'createdAt'])
+        && data.keys().hasOnly([
+          'eventId', 'eventType', 'orderId', 'targetUrl', 'httpStatus',
+          'success', 'responseBody', 'errorMessage', 'attemptCount', 'payload', 'createdAt'
+        ])
+        && isValidString(data.eventId, 1, 80)
+        && isValidString(data.eventType, 1, 60)
+        && isOptionalString(data, 'orderId', 64)
+        && data.targetUrl is string && data.targetUrl.size() <= 500
+        && (!('httpStatus' in data) || data.httpStatus is number)
+        && data.success is bool
+        && isOptionalString(data, 'responseBody', 2000)
+        && isOptionalString(data, 'errorMessage', 500)
+        && data.attemptCount is number && data.attemptCount >= 0 && data.attemptCount <= 20
+        && (!('payload' in data) || data.payload is map);
+    }
+
+    function isValidSystemSettings(data) {
+      return data.keys().hasAll([
+          'placementCutoff', 'updateCutoff', 'cancelCutoff',
+          'timezone', 'maxLotsPerOrder', 'defaultHistoryDays', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'placementCutoff', 'updateCutoff', 'cancelCutoff', 'timezone',
+          'maxLotsPerOrder', 'defaultHistoryDays', 'allowedOrderDaysAhead',
+          'calibrationOptional', 'hospitalOptional', 'blockEditStatuses',
+          'googleSheetId', 'googleSheetsWebhookUrl', 'ordersSheetName', 'lotsSheetName',
+          'clientsSheetName', 'hospitalsSheetName', 'sheetsLastMasterSyncAt',
+          'sheetsStatus', 'sheetsLastSyncAt', 'sheetsLastSyncError', 'updatedAt'
+        ])
+        && data.placementCutoff is string && data.placementCutoff.matches('^\\d{2}:\\d{2}$')
+        && data.updateCutoff is string && data.updateCutoff.matches('^\\d{2}:\\d{2}$')
+        && data.cancelCutoff is string && data.cancelCutoff.matches('^\\d{2}:\\d{2}$')
+        && isValidString(data.timezone, 1, 64)
+        && data.maxLotsPerOrder is number && data.maxLotsPerOrder >= 1 && data.maxLotsPerOrder <= 7
+        && data.defaultHistoryDays is number && data.defaultHistoryDays >= 1 && data.defaultHistoryDays <= 90
+        && (!('allowedOrderDaysAhead' in data) || (data.allowedOrderDaysAhead is number && data.allowedOrderDaysAhead >= 1 && data.allowedOrderDaysAhead <= 60))
+        && (!('calibrationOptional' in data) || data.calibrationOptional is bool)
+        && (!('hospitalOptional' in data) || data.hospitalOptional is bool)
+        && (!('blockEditStatuses' in data) || (data.blockEditStatuses is list && data.blockEditStatuses.size() <= 10))
+        && isOptionalString(data, 'googleSheetId', 160)
+        && isOptionalString(data, 'googleSheetsWebhookUrl', 500)
+        && isOptionalString(data, 'ordersSheetName', 80)
+        && isOptionalString(data, 'lotsSheetName', 80)
+        && isOptionalString(data, 'clientsSheetName', 80)
+        && isOptionalString(data, 'hospitalsSheetName', 80)
+        && isOptionalString(data, 'sheetsLastMasterSyncAt', 60)
+        && isOptionalString(data, 'sheetsStatus', 40)
+        && isOptionalString(data, 'sheetsLastSyncAt', 60)
+        && isOptionalString(data, 'sheetsLastSyncError', 500);
+    }
+
+    function isValidUnauthorizedAttempt(data) {
+      return data.keys().hasAll(['reason', 'createdAt'])
+        && data.keys().hasOnly([
+          'attemptedName', 'attemptedMobile', 'attemptedEmail',
+          'userId', 'reason', 'attemptedPath', 'createdAt'
+        ])
+        && isOptionalString(data, 'attemptedName', 120)
+        && isOptionalString(data, 'attemptedMobile', 24)
+        && isOptionalString(data, 'attemptedEmail', 160)
+        && isOptionalString(data, 'userId', 128)
+        && isValidString(data.reason, 1, 300)
+        && isOptionalString(data, 'attemptedPath', 100);
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.keys().hasAll(['action', 'actorUid', 'actorName', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['action', 'actorUid', 'actorName', 'targetType', 'targetId', 'summary', 'createdAt'])
+        && isValidString(data.action, 1, 80)
+        && isValidId(data.actorUid)
+        && isValidString(data.actorName, 1, 120)
+        && isOptionalString(data, 'targetType', 60)
+        && isOptionalString(data, 'targetId', 128)
+        && isValidString(data.summary, 1, 400);
+    }
+
+    function isValidIdempotencyKey(data) {
+      return data.keys().hasAll(['orderId', 'userId', 'createdAt'])
+        && data.keys().hasOnly(['orderId', 'userId', 'createdAt'])
+        && isValidId(data.orderId)
+        && isValidId(data.userId);
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    // Connection check document (empty read for boot health check)
+    match /test/connection {
+      allow read: if false;
+    }
+
+    // USERS (PII-isolated: owner or admin only)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(userId) && isValidUser(incoming()) && (
+        isAdmin() || (
+          request.auth.uid == userId &&
+          incoming().uid == request.auth.uid &&
+          incoming().role == 'Hospital User' &&
+          incoming().status == 'Pending' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time
+        )
+      );
+      allow update: if isVerified() && isValidId(userId) && isValidUser(incoming()) && (
+        isAdmin() || (
+          request.auth.uid == userId &&
+          incoming().uid == existing().uid &&
+          incoming().role == existing().role &&
+          incoming().status == existing().status &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'designation', 'organization', 'hospitalAddress',
+            'city', 'state', 'updatedAt'
+          ])
+        )
+      );
+      allow delete: if isAdmin();
+    }
+
+    // HOSPITALS
+    match /hospitals/{hospitalId} {
+      allow get: if isSignedIn() && isValidId(hospitalId) && (isApprovedUser() || isAdmin());
+      allow list: if isSignedIn() && (isApprovedUser() || isAdmin());
+      allow create, update: if isAdmin() && isValidId(hospitalId) && isValidHospital(incoming());
+      allow delete: if isAdmin() && isValidId(hospitalId);
+    }
+
+    // PRODUCTS
+    match /products/{productId} {
+      allow get: if isSignedIn() && isValidId(productId) && (isApprovedUser() || isAdmin());
+      allow list: if isSignedIn() && (isApprovedUser() || isAdmin());
+      allow create, update: if isAdmin() && isValidId(productId) && isValidProduct(incoming());
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // UNITS
+    match /units/{unitId} {
+      allow get: if isSignedIn() && isValidId(unitId) && (isApprovedUser() || isAdmin());
+      allow list: if isSignedIn() && (isApprovedUser() || isAdmin());
+      allow create, update: if isAdmin() && isValidId(unitId) && isValidUnit(incoming());
+      allow delete: if isAdmin() && isValidId(unitId);
+    }
+
+    // ORDERS (Parent order documents)
+    match /orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        isAdmin() ||
+        existing().userId == request.auth.uid ||
+        (isApprovedUser() && 'hospitalIds' in existing() && 'hospitalIds' in currentUserData() && existing().hospitalIds.hasAny(currentUserData().hospitalIds))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        existing().userId == request.auth.uid ||
+        (isApprovedUser() && 'hospitalIds' in existing() && 'hospitalIds' in currentUserData() && existing().hospitalIds.hasAny(currentUserData().hospitalIds))
+      );
+      allow create: if isApprovedUser() && isValidId(orderId) && isValidOrder(incoming())
+        && incoming().orderId == orderId
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'Submitted'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(orderId) && isValidOrder(incoming()) && (
+        isAdmin() || (
+          isApprovedUser() &&
+          existing().userId == request.auth.uid &&
+          incoming().orderId == existing().orderId &&
+          incoming().userId == existing().userId &&
+          incoming().idempotencyKey == existing().idempotencyKey &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          existing().status in ['Submitted', 'Confirmed'] && (
+            // Update order metadata / lot count
+            (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly([
+              'orderDate', 'hospitalIds', 'hospitalNames', 'totalLots',
+              'webhookStatus', 'sheetsSyncStatus', 'lastEventId', 'updatedAt'
+            ])) ||
+            // Cancel order action
+            (incoming().status == 'Cancelled' && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'cancelReason', 'cancelledBy', 'cancelledAt',
+              'webhookStatus', 'sheetsSyncStatus', 'lastEventId', 'updatedAt'
+            ]))
+          )
+        )
+      );
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // ORDER LOTS (Hospital-isolated individual lot rows)
+    match /orderLots/{lotId} {
+      allow get: if isSignedIn() && isValidId(lotId) && (
+        isAdmin() ||
+        existing().userId == request.auth.uid ||
+        (isApprovedUser() && 'hospitalId' in existing() && 'hospitalIds' in currentUserData() && existing().hospitalId in currentUserData().hospitalIds)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        existing().userId == request.auth.uid ||
+        (isApprovedUser() && 'hospitalId' in existing() && 'hospitalIds' in currentUserData() && existing().hospitalId in currentUserData().hospitalIds)
+      );
+      allow create: if isApprovedUser() && isValidId(lotId) && isValidOrderLot(incoming())
+        && incoming().lotId == lotId
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'Submitted'
+        && isAllowedLotHospital(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(lotId) && isValidOrderLot(incoming()) && (
+        isAdmin() || (
+          isApprovedUser() &&
+          existing().userId == request.auth.uid &&
+          incoming().lotId == existing().lotId &&
+          incoming().orderId == existing().orderId &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isAllowedLotHospital(incoming()) &&
+          existing().status in ['Submitted', 'Confirmed'] && (
+            (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly([
+              'lotNumber', 'orderDate', 'hospitalId', 'hospitalName', 'productId',
+              'productName', 'quantity', 'unit', 'calibrationTime', 'remarks', 'updatedAt'
+            ])) ||
+            (incoming().status == 'Cancelled' && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'updatedAt'
+            ]))
+          )
+        )
+      );
+      allow delete: if isAdmin() || (
+        isApprovedUser() &&
+        existing().userId == request.auth.uid &&
+        existing().status in ['Submitted', 'Confirmed']
+      );
+    }
+
+    // ORDER AUDIT LOGS
+    match /orderAuditLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().userId == request.auth.uid);
+      allow create: if isApprovedUser() && isValidId(logId) && isValidOrderAuditLog(incoming())
+        && (incoming().userId == request.auth.uid || isAdmin())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // WEBHOOK CONFIGURATIONS (Admin only)
+    match /webhookConfigurations/{configId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(configId) && isValidWebhookConfig(incoming());
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    // WEBHOOK LOGS (Admin readable; approved users can record delivery result for their own order events)
+    match /webhookLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(logId) && isValidWebhookLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(logId) && isValidWebhookLog(incoming());
+      allow delete: if isAdmin();
+    }
+
+    // SYSTEM SETTINGS (Readable by authenticated users for cutoffs/limits; editable strictly by Admin)
+    match /systemSettings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(settingId) && isValidSystemSettings(incoming());
+      allow delete: if isAdmin();
+    }
+
+    // UNAUTHORIZED ACCESS ATTEMPTS (Write-only audit intake for blocked attempts; Admin-only read)
+    match /unauthorizedAttempts/{attemptId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(attemptId) && isValidUnauthorizedAttempt(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if isAdmin();
+    }
+
+    // ADMIN AUDIT LOGS (Admin only, immutable)
+    match /adminAuditLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidAdminAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // IDEMPOTENCY KEYS (Deduplication guard)
+    match /idempotencyKeys/{key} {
+      allow get: if isSignedIn() && isValidId(key) && (isAdmin() || existing().userId == request.auth.uid);
+      allow create: if isApprovedUser() && isValidId(key) && isValidIdempotencyKey(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

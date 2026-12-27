@@ -1,0 +1,1103 @@
+# PROJECT: SHREEJI – RADIOACTIVE MEDICINE ORDER MANAGEMENT WEB APP
+
+## 1. ROLE AND DEVELOPMENT EXPECTATIONS
+
+Act as a senior full-stack software architect, UI/UX designer, Firebase developer, database architect, and n8n automation specialist with extensive experience developing secure enterprise-level healthcare and pharmaceutical ordering systems.
+
+Build a production-ready, responsive web application for **Shreeji Imaging and Diagnostics Centre Pvt. Ltd.**
+
+The application will allow authorized hospital representatives and clients to place orders for radioactive medicines, including FDG, PSMA, DOPA and other products configured by the administrator.
+
+The application must be:
+- Simple and extremely easy for hospital users.
+- Fast on mobile phones and desktop computers.
+- Secure, with authorized-user-only access.
+- Capable of handling multiple hospitals and multiple orders.
+- Integrated with Firebase, Google Sheets and n8n webhooks.
+- Designed for future expansion to hundreds or thousands of clients.
+
+Do not build just a visual prototype. Implement functional forms, database integration, authentication, order management, admin controls, webhook integration and analytics.
+
+---
+
+## 2. BRANDING AND UI DESIGN
+
+Brand name: **SHREEJI**
+
+Company: Shreeji Imaging and Diagnostics Centre Pvt. Ltd.
+
+Brand colours:
+- Primary: Red (#D71920)
+- Secondary: White (#FFFFFF)
+- Dark text: #202124
+- Background: #F7F8FA
+- Success: Green
+- Warning: Orange
+- Error: Red
+
+Design requirements:
+- Modern healthcare enterprise-style interface.
+- Clean, professional and minimal design.
+- Red and white colour combination.
+- Large, readable buttons.
+- Easy-to-understand icons.
+- Mobile-first responsive layout.
+- Fast loading and minimal unnecessary animations.
+- Clear order status indicators.
+- Use cards, charts, tables and visual indicators.
+
+Use the heading SHREEJI prominently.
+
+The application should look like a professional hospital ordering portal, not a generic e-commerce website.
+
+---
+
+## 3. APPLICATION NAVIGATION
+
+Create the following main navigation tabs:
+
+1. Dashboard
+2. Place Order
+3. Order History
+4. Profile
+5. Admin Panel (admin users only)
+
+For mobile devices, use a simple bottom navigation bar.
+
+---
+
+## 4. AUTHORIZED USER LOGIN AND SECURITY
+
+This is one of the most important requirements.
+
+Only approved and registered users must be allowed to place orders.
+
+Implement a secure authentication system using Firebase Authentication and Firestore.
+
+### User registration
+
+Each user should have the following information:
+
+- Full name
+- Registered mobile number
+- Email address (optional)
+- Designation
+- Organization/company name
+- Associated hospital names
+- Hospital address
+- City
+- State
+- Account status (Pending / Approved / Rejected / Suspended)
+- User role (Admin / Client / Hospital User)
+
+### Login
+
+Provide secure login using mobile OTP or another administrator-approved authentication method.
+
+### Authorization logic
+
+When a user logs in:
+
+1. Verify the user's identity.
+2. Check their registration in Firebase.
+3. Check their approval status.
+4. Check which hospitals they are authorized to order for.
+5. Allow order placement only if their account is approved.
+
+### Unauthorized user handling
+
+If an unregistered or unauthorized person attempts to access the order page:
+
+- Do not allow order placement.
+- Show a professional message: "Your mobile number is not authorized to place orders. Please contact the Shreeji administration."
+- Record the access attempt.
+- Send an alert to the administrator through the configured n8n webhook.
+- Capture available identification information, such as entered name and mobile number, if voluntarily provided.
+
+IMPORTANT SECURITY REQUIREMENT:
+
+Do not expose the complete personal information or biodata of registered users to unauthorized visitors.
+
+The administrator should have a protected page to review unauthorized access attempts and identify potential users.
+
+### Admin user management
+
+Admin must be able to:
+
+- Add new users.
+- Approve or reject registrations.
+- Edit user details.
+- Suspend or reactivate users.
+- Assign one user to multiple hospitals.
+- Remove hospital permissions.
+- View user order history.
+- Search users by name, mobile number and hospital.
+
+---
+
+## 5. PLACE ORDER – MAIN FUNCTIONALITY
+
+Create an extremely user-friendly order placement page.
+
+### A. Common order information
+
+At the top of the order form, display:
+
+1. Order Date
+   - Default: Tomorrow's date.
+   - User should be able to select another permitted date.
+   - Date format: DD-MM-YYYY.
+
+2. Registered Mobile Number
+   - Automatically populate from the authenticated user profile.
+   - Do not require the user to enter it repeatedly.
+   - Allow changes only through an approved profile-update process.
+
+3. Name of Person
+   - Automatically populate from the registered user profile.
+
+Display this common information only once for the entire order submission.
+
+### B. Multiple lot ordering
+
+Below the common information, create a dynamic lot-entry section.
+
+The user should be able to add up to SEVEN lots in one order submission.
+
+Each lot should have its own independent fields.
+
+Fields for every lot:
+
+**1. Order Quantity**
+- Numeric input.
+- Must accept decimal values where appropriate.
+- Must be greater than zero.
+
+**2. Unit**
+- Dropdown options:
+  - Dose
+  - mCi
+
+**3. Product**
+- Dynamic dropdown populated from the Firebase product master.
+- Examples:
+  - F-18 FDG
+  - PSMA
+  - DOPA
+  - FDOPA
+  - FAPI
+  - FES
+  - FMISO
+  - NOTA
+  - Other products configured by admin.
+
+**4. Hospital Name**
+- Dropdown populated from the user's authorized hospital list.
+- Optional field.
+- If only one hospital is assigned, automatically select it.
+- If multiple hospitals are assigned, allow the user to select the appropriate hospital for each lot.
+
+**5. Calibration Time**
+- Optional field.
+- Use a time picker.
+- Display time in 24-hour format.
+- Allow the user to leave this field blank.
+
+### C. Add Lot functionality
+
+Create a prominent button:
+
+"+ ADD LOT"
+
+Requirements:
+- Initially display one lot.
+- Each click adds another lot.
+- Maximum: 7 lots.
+- Allow removing an individual lot before submission.
+- Automatically number lots: Lot 1, Lot 2, Lot 3, etc.
+- Do not repeat order date, name or mobile number in every lot.
+- Validate each lot independently.
+- Show a clear summary of all lots before submission.
+
+### D. Order submission
+
+Add a prominent red button:
+
+"SUBMIT ORDER"
+
+Before submission, show an order confirmation screen containing:
+
+- Order date.
+- User name.
+- Mobile number.
+- Number of hospitals.
+- Total number of lots.
+- Individual hospital names.
+- Product names.
+- Quantities and units.
+- Calibration times, if provided.
+
+Require the user to confirm the order before final submission.
+
+After successful submission:
+
+- Generate a unique Order ID.
+- Generate a unique Lot ID for each lot.
+- Save the order to Firebase.
+- Synchronize the order with Google Sheets.
+- Trigger the configured n8n webhook.
+- Display a successful submission message.
+- Display the Order ID and order summary.
+
+Prevent duplicate submissions caused by repeated button clicks or network retries.
+
+---
+
+## 6. MULTI-HOSPITAL AND MULTI-LOT ORDER MANAGEMENT
+
+The application must support this important business scenario:
+
+One registered person can place orders for:
+
+- Multiple hospitals.
+- Multiple products.
+- Multiple quantities.
+- Multiple calibration times.
+- Multiple lots.
+
+Example:
+
+A registered person places one submission containing:
+
+| Lot | Hospital | Product | Quantity | Unit | Calibration |
+|---|---|---|---:|---|---|
+| 1 | Hospital A | FDG | 150 | mCi | 08:00 |
+| 2 | Hospital B | FDG | 10 | Dose | 09:00 |
+| 3 | Hospital A | PSMA | 100 | mCi | 10:00 |
+| 4 | Hospital C | FDG | 15 | Dose | Not provided |
+
+All four lots should be saved under one parent Order ID.
+
+However, each lot must maintain its own unique Lot ID, hospital, product, quantity, unit and calibration time.
+
+A hospital should only be able to see the lots associated with its authorized hospital account.
+
+Do not mix the order history of different hospitals.
+
+---
+
+## 7. ORDER HISTORY
+
+Create a dedicated Order History tab.
+
+Default display period: Previous 3 days, including the current day.
+
+Display the following:
+
+- Order ID.
+- Order date.
+- Order submission date and time.
+- Hospital name.
+- Product.
+- Quantity.
+- Unit.
+- Number of lots.
+- Calibration time.
+- Order status.
+
+Provide filters:
+
+- Today.
+- Yesterday.
+- Last 3 days.
+- Custom date range.
+- Hospital.
+- Product.
+- Order status.
+
+Allow users to expand an order to see all associated lots.
+
+Provide a search field for Order ID.
+
+### Order status
+
+Use these statuses:
+
+- Submitted
+- Confirmed
+- Processing
+- Dispatched
+- Delivered
+- Cancelled
+- Rejected
+
+Only authorized backend/admin processes should change operational statuses.
+
+Clients should not be able to mark an order as dispatched or delivered.
+
+Ensure hospital-level data access restrictions are enforced on the server side, not merely hidden in the interface.
+
+---
+
+## 8. UPDATE ORDER AND CANCEL ORDER
+
+Create separate functionalities for updating and cancelling orders.
+
+### Update Order
+
+Users can update an existing order only within the time window configured by the administrator.
+
+Allow updates to:
+- Quantity.
+- Unit.
+- Product.
+- Hospital.
+- Calibration time.
+- Addition or removal of lots.
+
+Before saving changes:
+
+- Show the original order.
+- Show the updated order.
+- Highlight changed fields.
+- Ask for confirmation.
+
+Record every update in an audit history.
+
+### Cancel Order
+
+Users can cancel an order only within the administrator-defined cancellation window.
+
+Before cancellation:
+- Show a confirmation popup.
+- Display the Order ID.
+- Ask the user to confirm cancellation.
+
+Record:
+- Cancellation date and time.
+- User who cancelled.
+- Order ID.
+- Reason for cancellation (optional).
+
+### Important
+
+Update and cancellation must have independent time limits.
+
+For example:
+- Order placement cutoff: 10:00 PM.
+- Order update cutoff: 09:00 PM.
+- Order cancellation cutoff: 08:00 PM.
+
+These are examples only. Admin must be able to change all three independently.
+
+The backend must validate cutoff times using the configured Asia/Kolkata timezone.
+
+Never rely only on frontend restrictions.
+
+After the cutoff:
+- Disable the relevant action.
+- Display the exact reason.
+- Show the applicable deadline.
+
+If an order is already being processed or dispatched, follow administrator-configured restrictions on updates and cancellation.
+
+---
+
+## 9. USER DASHBOARD AND ANALYTICS
+
+Create an attractive Dashboard tab for every authorized user.
+
+Show the following KPI cards:
+
+1. Total Orders – Last 3 Days.
+2. Total Lots – Last 3 Days.
+3. Total Quantity Ordered.
+4. Orders Today.
+5. Pending Orders.
+6. Confirmed Orders.
+7. Cancelled Orders.
+
+### Charts and visualizations
+
+Create the following interactive charts:
+
+**A. Daily Order Trend**
+- Bar chart.
+- Orders placed per day.
+
+**B. Product Distribution**
+- Pie or doughnut chart.
+- FDG, PSMA, DOPA and other products.
+
+**C. Hospital-wise Order Distribution**
+- Bar chart.
+- Compare orders across authorized hospitals.
+
+**D. Unit-wise Quantity**
+- Separate Dose and mCi.
+- Never combine different units into one misleading total.
+
+**E. Order Status Analysis**
+- Donut chart showing order status distribution.
+
+**F. Order Submission Activity**
+- Line chart showing orders by submission date and time.
+
+### Dashboard filters
+
+Provide:
+- Last 3 days.
+- Last 7 days.
+- Last 30 days.
+- Custom date range.
+- Hospital.
+- Product.
+
+Only show data that the logged-in user is authorized to access.
+
+Charts must be connected to real Firebase data, not dummy values.
+
+---
+
+## 10. GOOGLE SHEETS INTEGRATION
+
+All successfully submitted orders must be recorded in Google Sheets.
+
+Use n8n or a secure backend integration to synchronize the data.
+
+Create two Google Sheet tabs:
+
+### Sheet 1: ORDERS
+
+Recommended columns:
+
+1. Order ID
+2. Order Date
+3. Submission Date
+4. Submission Time
+5. User Name
+6. Mobile Number
+7. Email
+8. Organization
+9. Total Lots
+10. Order Status
+11. Last Updated
+12. Cancellation Status
+
+### Sheet 2: ORDER LOTS
+
+Each lot must be recorded as an independent row.
+
+Columns:
+
+1. Lot ID
+2. Order ID
+3. Order Date
+4. Submission Date
+5. Submission Time
+6. Person Name
+7. Mobile Number
+8. Hospital Name
+9. Product
+10. Order Quantity
+11. Unit (Dose/mCi)
+12. Calibration Time
+13. Lot Status
+14. Update Date
+15. Cancellation Status
+16. Remarks
+
+IMPORTANT:
+
+If one user submits 7 lots, the ORDER LOTS sheet should contain 7 separate rows with the same parent Order ID and different Lot IDs.
+
+Do not create duplicate rows when the same webhook is retried.
+
+Maintain a unique identifier for each order and lot.
+
+Google Sheets should be used for reporting and operational visibility. Firebase should remain the primary source of truth.
+
+---
+
+## 11. N8N WEBHOOK INTEGRATION – CRITICAL REQUIREMENT
+
+The application will use n8n as the backend automation and messaging engine.
+
+Create a dedicated webhook configuration system in the Admin Panel.
+
+Admin should be able to configure:
+
+- Order submission webhook URL.
+- Order update webhook URL.
+- Order cancellation webhook URL.
+- Unauthorized access alert webhook URL.
+- Optional order reminder webhook URL.
+
+Allow separate webhook URLs for different automation workflows.
+
+### Webhook execution
+
+When an order is successfully submitted:
+
+1. Validate the order.
+2. Save the order in Firebase.
+3. Generate Order ID and Lot IDs.
+4. Synchronize the Google Sheet.
+5. Trigger the n8n webhook.
+6. Display webhook delivery status in the admin interface.
+
+The webhook must receive complete structured JSON data.
+
+### Expected webhook JSON structure
+
+Use the following structure:
+
+{
+  "event": "order.created",
+  "event_id": "EVT-UNIQUE-ID",
+  "order_id": "SHJ-20261227-0001",
+  "order_date": "2026-12-28",
+  "submitted_at": "2026-12-27T13:30:00+05:30",
+  "timezone": "Asia/Kolkata",
+  "user": {
+    "user_id": "USER-001",
+    "name": "Example User",
+    "mobile": "9999999999",
+    "email": "example@email.com",
+    "organization": "Example Organization"
+  },
+  "total_lots": 2,
+  "lots": [
+    {
+      "lot_id": "LOT-001",
+      "hospital_name": "Hospital A",
+      "product": "F-18 FDG",
+      "quantity": 150,
+      "unit": "mCi",
+      "calibration_time": "08:00",
+      "status": "Submitted"
+    },
+    {
+      "lot_id": "LOT-002",
+      "hospital_name": "Hospital B",
+      "product": "PSMA",
+      "quantity": 10,
+      "unit": "Dose",
+      "calibration_time": null,
+      "status": "Submitted"
+    }
+  ]
+}
+
+This is an illustrative payload. The actual values must come from the database and submitted form.
+
+### Webhook requirements
+
+- Use HTTP POST.
+- Content-Type: application/json.
+- Use HTTPS.
+- Include an authentication secret or signed request.
+- Use unique event IDs.
+- Implement retry logic.
+- Avoid duplicate order notifications.
+- Maintain webhook execution logs.
+- Capture HTTP response status and response body.
+- Allow admin to test each webhook.
+- Allow admin to view failed webhook deliveries.
+- Provide a manual retry option.
+
+The webhook should receive the complete order data in one request so that n8n can easily process all lots.
+
+### Expected n8n response
+
+Accept a structured response such as:
+
+{
+  "success": true,
+  "event_id": "EVT-UNIQUE-ID",
+  "order_id": "SHJ-20261227-0001",
+  "message": "Order received successfully"
+}
+
+Do not wait indefinitely for a Telegram or WhatsApp message to be delivered before confirming that the order has been saved.
+
+---
+
+## 12. TELEGRAM AND WHATSAPP NOTIFICATIONS
+
+All client messaging will be handled through n8n.
+
+The application must provide the required webhook data for:
+
+### New order
+
+Send the following information to the configured messaging workflow:
+
+- Order ID.
+- Order date.
+- Person name.
+- Mobile number.
+- Hospital.
+- Product.
+- Quantity.
+- Unit.
+- Calibration time.
+- Number of lots.
+
+### Updated order
+
+Trigger an order.updated event with:
+- Order ID.
+- Updated lot information.
+- Previous values.
+- New values.
+- Updated by.
+- Update timestamp.
+
+### Cancelled order
+
+Trigger an order.cancelled event with:
+- Order ID.
+- Hospital.
+- Cancelled lots.
+- Person name.
+- Cancellation timestamp.
+- Cancellation reason.
+
+The n8n workflow will decide which Telegram chat, WhatsApp group or individual client should receive each notification.
+
+Do not hardcode Telegram or WhatsApp credentials in frontend code.
+
+---
+
+## 13. ADMIN PANEL – COMPLETE CONTROL CENTRE
+
+Create a separate secure Admin Panel.
+
+Only administrators should be able to access it.
+
+Admin dashboard should have the following sections:
+
+### A. Overview
+
+- Total registered users.
+- Approved users.
+- Pending users.
+- Total hospitals.
+- Orders today.
+- Total lots today.
+- Failed webhook executions.
+- Recent activities.
+
+### B. User Management
+
+- Add user.
+- Edit user.
+- Approve/reject user.
+- Suspend user.
+- Assign hospitals.
+- Manage mobile numbers.
+- View order history.
+- Export user data.
+
+### C. Hospital Management
+
+- Add hospital.
+- Edit hospital.
+- Delete/deactivate hospital.
+- Hospital name.
+- Address.
+- City.
+- State.
+- Contact details.
+- Assign users.
+- View hospital-wise orders.
+
+### D. Product Management
+
+Admin should be able to dynamically add, edit, deactivate and delete products.
+
+Fields:
+- Product name.
+- Product code.
+- Description.
+- Active/inactive status.
+- Display sequence.
+
+All active products should automatically appear in the order placement dropdown.
+
+### E. Unit Management
+
+Admin should be able to manage the available units.
+
+Initial units:
+- Dose
+- mCi
+
+Do not combine different units mathematically.
+
+### F. Order Configuration
+
+Provide separate settings for:
+
+1. Order placement cutoff time.
+2. Order update cutoff time.
+3. Order cancellation cutoff time.
+4. Allowed order dates.
+5. Maximum lots per submission (default 7).
+6. Order history default period (default 3 days).
+7. Timezone (Asia/Kolkata).
+8. Whether calibration time is optional.
+9. Whether hospital selection is optional.
+
+These settings must be editable without modifying source code.
+
+### G. Webhook Configuration
+
+Allow the administrator to:
+
+- Add webhook URLs.
+- Edit webhook URLs.
+- Activate/deactivate webhooks.
+- Test webhook connectivity.
+- View webhook logs.
+- View successful executions.
+- View failed executions.
+- Retry failed executions.
+
+Never expose webhook authentication secrets to normal users or public frontend JavaScript.
+
+### H. Google Sheets Configuration
+
+Provide:
+- Google Sheet ID.
+- Orders worksheet name.
+- Order Lots worksheet name.
+- Connection status.
+- Test connection.
+- Last successful synchronization.
+- Last synchronization error.
+
+Use secure server-side authentication.
+
+### I. Firebase Configuration
+
+Provide a setup/status section for:
+
+- Firebase project connection.
+- Authentication status.
+- Firestore connection.
+- Database health.
+- Security configuration status.
+
+Never store Firebase service-account private keys in frontend code.
+
+### J. System Logs and Audit Trail
+
+Maintain logs for:
+- User login.
+- Failed login.
+- Order submission.
+- Order update.
+- Order cancellation.
+- User approval.
+- Hospital assignment.
+- Product changes.
+- Webhook execution.
+- Google Sheets synchronization.
+- Admin setting changes.
+
+Admin must be able to search and filter logs.
+
+---
+
+## 14. DATABASE ARCHITECTURE
+
+Use Firebase Firestore as the primary database.
+
+Suggested collections:
+
+1. users
+2. hospitals
+3. products
+4. orders
+5. orderLots
+6. orderAuditLogs
+7. webhookConfigurations
+8. webhookLogs
+9. systemSettings
+10. unauthorizedAttempts
+11. adminAuditLogs
+
+### Database relationships
+
+A single user can have multiple hospitals.
+
+A single parent order can have up to seven lots.
+
+A single hospital can have multiple authorized users.
+
+A hospital can have many order lots.
+
+Each lot must have:
+- Unique Lot ID.
+- Parent Order ID.
+- Hospital ID.
+- Product ID.
+- Quantity.
+- Unit.
+- Calibration time.
+- Status.
+
+Use hospital IDs and user IDs as stable references rather than relying only on hospital names or mobile numbers.
+
+### Important data integrity requirements
+
+- Use server-side validation.
+- Use atomic database operations where necessary.
+- Use idempotency keys.
+- Prevent duplicate orders.
+- Maintain immutable original submission records.
+- Maintain update and cancellation audit history.
+- Use server timestamps.
+- Implement pagination for large datasets.
+
+---
+
+## 15. SECURITY AND COMPLIANCE
+
+This application handles radioactive medicine ordering information.
+
+Implement strong security practices.
+
+Requirements:
+
+- Firebase Authentication.
+- Role-based access control.
+- Hospital-level data isolation.
+- Firestore security rules.
+- Server-side order validation.
+- Secure webhook authentication.
+- HTTPS communication.
+- Rate limiting.
+- Protection against unauthorized access.
+- Input validation and sanitization.
+- Secure admin access.
+- Audit logging.
+- Database backup strategy.
+- Data export and retention controls.
+
+Users must not be able to:
+- View another hospital's restricted orders.
+- Modify another user's profile.
+- Change their role.
+- Change cutoff settings.
+- Change webhook configurations.
+- Access Firebase administrative credentials.
+
+Sensitive information must never be returned to unauthorized users.
+
+Treat this application as an order-management and communication system, not as a substitute for validated radiopharmaceutical production, prescription, dispensing, radiation-safety or regulatory authorization procedures.
+
+---
+
+## 16. TECHNICAL ARCHITECTURE
+
+Recommended technology stack:
+
+Frontend:
+- React.
+- TypeScript.
+- Tailwind CSS.
+- Modern component library.
+- Responsive PWA design.
+
+Backend:
+- Firebase Authentication.
+- Cloud Firestore.
+- Firebase Cloud Functions or a secure server-side API.
+
+Automation:
+- Self-hosted n8n.
+- HTTP Request / Webhook nodes.
+- Telegram integration.
+- WhatsApp integration through an authorized provider.
+
+Reporting:
+- Google Sheets API.
+
+Charts:
+- Recharts or an equivalent chart library.
+
+Hosting:
+- Production-ready HTTPS hosting.
+- Environment-based configuration.
+
+IMPORTANT:
+
+Use Firebase as the main source of truth.
+
+Use Google Sheets as a synchronized operational reporting layer.
+
+Use n8n for notifications and business process automation.
+
+Never place secret credentials in the frontend.
+
+---
+
+## 17. IMPORTANT USER EXPERIENCE REQUIREMENTS
+
+The order placement process should be extremely simple.
+
+Target workflow:
+
+1. User logs in.
+2. User opens Place Order.
+3. Order date is automatically populated.
+4. Name and mobile number are automatically populated.
+5. User selects hospital, product, quantity and unit.
+6. User optionally enters calibration time.
+7. User clicks ADD LOT to add more lots.
+8. User reviews the complete order.
+9. User clicks SUBMIT ORDER.
+10. Order is saved.
+11. Google Sheets is synchronized.
+12. n8n receives the complete JSON payload.
+13. Client sees order confirmation.
+14. User can track the order in Order History.
+
+The user should not have to enter the same personal information for every lot.
+
+The interface should be usable by hospital staff with basic smartphone knowledge.
+
+---
+
+## 18. PERFORMANCE AND SCALABILITY
+
+Design the system to support:
+
+- 500+ registered clients.
+- 1,000+ authorized users in future.
+- Hundreds of hospitals.
+- Thousands of order lots.
+- Multiple simultaneous users.
+- Daily order submissions.
+- High-volume webhook execution.
+
+Use:
+- Efficient Firestore queries.
+- Appropriate database indexes.
+- Pagination.
+- Cached configuration data where appropriate.
+- Background webhook processing.
+- Retry queues.
+- Monitoring and error handling.
+
+Do not load the entire database when a user opens the dashboard.
+
+---
+
+## 19. REQUIRED TESTING BEFORE DELIVERY
+
+Test all the following scenarios:
+
+1. Authorized user can log in.
+2. Unauthorized user cannot place an order.
+3. Pending user cannot place an order.
+4. One user can place orders for multiple hospitals.
+5. User can submit one lot.
+6. User can submit seven lots.
+7. User cannot add an eighth lot.
+8. Different lots can have different products.
+9. Different lots can have different units.
+10. Calibration time can be left blank.
+11. Hospital can be left blank if configured as optional.
+12. Order date defaults to tomorrow.
+13. Duplicate submission is prevented.
+14. Google Sheets receives every lot.
+15. n8n receives the complete JSON payload.
+16. Failed webhooks can be retried.
+17. User can update an order within the allowed window.
+18. User cannot update an order after the cutoff.
+19. User can cancel an order within the allowed window.
+20. User cannot cancel an order after the cutoff.
+21. One hospital cannot view another hospital's restricted orders.
+22. Dashboard charts show actual data.
+23. Admin can add products.
+24. Admin can change webhook URLs.
+25. Admin can change order/update/cancellation cutoffs.
+26. Audit logs capture every important action.
+27. System works on mobile and desktop.
+
+---
+
+## 20. FINAL DEVELOPMENT INSTRUCTIONS
+
+Build the complete application in a structured and modular manner.
+
+Development priorities:
+
+PHASE 1:
+- UI/UX design.
+- Login and authentication.
+- User authorization.
+- Hospital management.
+
+PHASE 2:
+- Place Order.
+- Dynamic Add Lot functionality.
+- Multi-hospital ordering.
+- Firebase integration.
+
+PHASE 3:
+- Order History.
+- Update and cancellation functionality.
+- Time-based restrictions.
+
+PHASE 4:
+- Google Sheets integration.
+- n8n webhook integration.
+- Telegram and WhatsApp notification triggers.
+
+PHASE 5:
+- User dashboard.
+- Analytics and charts.
+- Admin dashboard.
+- System logs.
+
+PHASE 6:
+- Security testing.
+- Performance testing.
+- Mobile testing.
+- Production deployment.
+
+### Final delivery requirements
+
+Provide:
+
+1. Fully functional web application.
+2. Complete source code.
+3. Firebase database structure.
+4. Firestore security rules.
+5. Required backend functions/API.
+6. Google Sheets integration instructions.
+7. n8n webhook payload documentation.
+8. Sample n8n workflow JSON where applicable.
+9. Admin setup instructions.
+10. User setup instructions.
+11. Testing report.
+12. Production deployment instructions.
+
+Do not use dummy data as a substitute for working database functionality.
+
+Do not mark a feature as completed until it has been tested.
+
+If any external credentials or configuration are missing, create a proper configuration interface and clearly identify what needs to be connected.
+
+**MOST IMPORTANT FINAL REQUIREMENT:**
+
+The application must allow one authorized person to submit up to seven different order lots for multiple hospitals in one submission, using only one common order date, name and mobile number.
+
+All lots must be individually identifiable, stored in Firebase, synchronized with Google Sheets and transmitted together in a clean, structured JSON payload to n8n.
+
+Build this as a scalable, secure and professional SHREEJI enterprise ordering platform.

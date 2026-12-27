@@ -1,0 +1,120 @@
+{
+  "name": "SHREEJI - Radiopharmaceutical Order Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "shreeji-orders",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "SHREEJI Order Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "value": "YOUR_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "ORDERS", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Order ID": "={{ $json.body.order_id }}",
+            "Order Date": "={{ $json.body.order_date }}",
+            "Submission Timestamp": "={{ $json.body.submitted_at }}",
+            "User Name": "={{ $json.body.user.name }}",
+            "Mobile Number": "={{ $json.body.user.mobile }}",
+            "Email": "={{ $json.body.user.email }}",
+            "Organization": "={{ $json.body.user.organization }}",
+            "Total Lots": "={{ $json.body.total_lots }}",
+            "Order Status": "={{ $json.body.event === 'order.cancelled' ? 'Cancelled' : 'Submitted' }}",
+            "Last Updated": "={{ $json.body.submitted_at }}"
+          },
+          "matchingColumns": ["Order ID"]
+        }
+      },
+      "name": "Upsert ORDERS Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [480, 200]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "body.lots",
+        "include": "allOtherFields",
+        "options": {}
+      },
+      "name": "Split Order Lots",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [480, 400]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "value": "YOUR_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "ORDER LOTS", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Lot ID": "={{ $json['body.lots'].lot_id }}",
+            "Order ID": "={{ $json.body.order_id }}",
+            "Order Date": "={{ $json.body.order_date }}",
+            "Person Name": "={{ $json.body.user.name }}",
+            "Mobile Number": "={{ $json.body.user.mobile }}",
+            "Hospital Name": "={{ $json['body.lots'].hospital_name || 'Not specified' }}",
+            "Product": "={{ $json['body.lots'].product }}",
+            "Order Quantity": "={{ $json['body.lots'].quantity }}",
+            "Unit": "={{ $json['body.lots'].unit }}",
+            "Calibration Time": "={{ $json['body.lots'].calibration_time || '' }}",
+            "Lot Status": "={{ $json['body.lots'].status }}"
+          },
+          "matchingColumns": ["Lot ID"]
+        }
+      },
+      "name": "Upsert ORDER LOTS Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [720, 400]
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_GROUP_CHAT_ID",
+        "text": "={{ 'SHREEJI Order [' + $json.body.event + ']\\nOrder ID: ' + $json.body.order_id + '\\nOrder Date: ' + $json.body.order_date + '\\nPerson: ' + $json.body.user.name + ' (' + $json.body.user.mobile + ')\\nTotal Lots: ' + $json.body.total_lots + '\\n\\n' + $json.body.lots.map((l, i) => 'Lot ' + (i+1) + ': ' + (l.hospital_name || '—') + ' | ' + l.product + ' | ' + l.quantity + ' ' + l.unit + (l.calibration_time ? ' @ ' + l.calibration_time : '')).join('\\n') }}"
+      },
+      "name": "Send Telegram Notification",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [720, 200]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, event_id: $json.body.event_id, order_id: $json.body.order_id, message: 'Order received and queued for Google Sheets & messaging.' } }}"
+      },
+      "name": "Respond to SHREEJI",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [960, 300]
+    }
+  ],
+  "connections": {
+    "SHREEJI Order Webhook": {
+      "main": [
+        [
+          { "node": "Upsert ORDERS Sheet", "type": "main", "index": 0 },
+          { "node": "Split Order Lots", "type": "main", "index": 0 },
+          { "node": "Send Telegram Notification", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Split Order Lots": {
+      "main": [[{ "node": "Upsert ORDER LOTS Sheet", "type": "main", "index": 0 }]]
+    },
+    "Upsert ORDERS Sheet": {
+      "main": [[{ "node": "Respond to SHREEJI", "type": "main", "index": 0 }]]
+    }
+  }
+}

@@ -1,0 +1,267 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authorized or pending user profile for SHREEJI portal access.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "mobile": { "type": "string", "minLength": 7, "maxLength": 20, "pattern": "^[0-9+\\-\\s]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "designation": { "type": "string", "maxLength": 100 },
+        "organization": { "type": "string", "maxLength": 160 },
+        "hospitalIds": { "type": "array", "description": "Up to 30 assigned hospital IDs" },
+        "hospitalNames": { "type": "array", "description": "Up to 30 assigned hospital names" },
+        "hospitalAddress": { "type": "string", "maxLength": 300 },
+        "city": { "type": "string", "maxLength": 80 },
+        "state": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Rejected", "Suspended"] },
+        "role": { "type": "string", "enum": ["Admin", "Client", "Hospital User"] },
+        "aerbNocNumber": { "type": "string", "maxLength": 80 },
+        "aerbNocValidUntil": { "type": "string", "maxLength": 16 },
+        "orderValidUntil": { "type": "string", "maxLength": 16 },
+        "orderWindowStart": { "type": "string", "maxLength": 8 },
+        "orderWindowEnd": { "type": "string", "maxLength": 8 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "mobile", "status", "role", "createdAt", "updatedAt"]
+    },
+    "Hospital": {
+      "title": "Hospital",
+      "description": "Authorized hospital master record.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "code": { "type": "string", "maxLength": 32 },
+        "address": { "type": "string", "maxLength": 300 },
+        "city": { "type": "string", "maxLength": 80 },
+        "state": { "type": "string", "maxLength": 80 },
+        "contactPerson": { "type": "string", "maxLength": 120 },
+        "contactPhone": { "type": "string", "maxLength": 20 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "active", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Radiopharmaceutical product master item.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "description": { "type": "string", "maxLength": 400 },
+        "active": { "type": "boolean" },
+        "displayOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "code", "active", "displayOrder", "createdAt", "updatedAt"]
+    },
+    "Unit": {
+      "title": "Unit",
+      "description": "Order measurement unit (e.g., Dose, mCi).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "active": { "type": "boolean" },
+        "displayOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "code", "active", "displayOrder", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Parent radioactive medicine order header containing up to 7 lots.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userMobile": { "type": "string", "maxLength": 20 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "organization": { "type": "string", "maxLength": 160 },
+        "hospitalIds": { "type": "array", "description": "Up to 7 hospital IDs in order" },
+        "hospitalNames": { "type": "array", "description": "Up to 7 hospital names in order" },
+        "totalLots": { "type": "number" },
+        "status": { "type": "string", "enum": ["Submitted", "Confirmed", "Processing", "Dispatched", "Delivered", "Cancelled", "Rejected"] },
+        "idempotencyKey": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cancelReason": { "type": "string", "maxLength": 300 },
+        "cancelledBy": { "type": "string", "maxLength": 120 },
+        "cancelledAt": { "type": "string", "maxLength": 40 },
+        "webhookStatus": { "type": "string", "enum": ["Pending", "Delivered", "Failed", "Disabled"] },
+        "sheetsSyncStatus": { "type": "string", "enum": ["Pending", "Synced", "Failed", "Not Configured"] },
+        "lastEventId": { "type": "string", "maxLength": 80 },
+        "submittedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "orderDate", "userId", "userName", "userMobile", "totalLots", "status", "idempotencyKey", "createdAt", "updatedAt"]
+    },
+    "OrderLot": {
+      "title": "OrderLot",
+      "description": "Individual lot line item linked to a parent Order.",
+      "type": "object",
+      "properties": {
+        "lotId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lotNumber": { "type": "number" },
+        "orderDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userMobile": { "type": "string", "maxLength": 20 },
+        "hospitalId": { "type": "string", "maxLength": 128 },
+        "hospitalName": { "type": "string", "maxLength": 160 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 100 },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 40 },
+        "calibrationTime": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["Submitted", "Confirmed", "Processing", "Dispatched", "Delivered", "Cancelled", "Rejected"] },
+        "remarks": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lotId", "orderId", "lotNumber", "orderDate", "userId", "userName", "userMobile", "productId", "productName", "quantity", "unit", "status", "createdAt", "updatedAt"]
+    },
+    "OrderAuditLog": {
+      "title": "OrderAuditLog",
+      "description": "Audit log for order creation, updates, cancellations, and status changes.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "enum": ["created", "updated", "cancelled", "status_changed"] },
+        "summary": { "type": "string", "maxLength": 500 },
+        "reason": { "type": "string", "maxLength": 300 },
+        "changes": { "type": "array", "description": "Compact list of field change records" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "userId", "actorName", "action", "summary", "createdAt"]
+    },
+    "WebhookConfiguration": {
+      "title": "WebhookConfiguration",
+      "description": "n8n webhook endpoint configuration (secrets remain server-side in env vars).",
+      "type": "object",
+      "properties": {
+        "eventType": { "type": "string", "enum": ["order.created", "order.updated", "order.cancelled", "unauthorized.access", "order.reminder"] },
+        "label": { "type": "string", "maxLength": 120 },
+        "url": { "type": "string", "maxLength": 500 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventType", "label", "url", "active", "updatedAt"]
+    },
+    "WebhookLog": {
+      "title": "WebhookLog",
+      "description": "Execution log for outbound webhook calls.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "maxLength": 80 },
+        "eventType": { "type": "string", "maxLength": 60 },
+        "orderId": { "type": "string", "maxLength": 64 },
+        "targetUrl": { "type": "string", "maxLength": 500 },
+        "httpStatus": { "type": "number" },
+        "success": { "type": "boolean" },
+        "responseBody": { "type": "string", "maxLength": 2000 },
+        "errorMessage": { "type": "string", "maxLength": 500 },
+        "attemptCount": { "type": "number" },
+        "payload": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "eventType", "targetUrl", "success", "attemptCount", "createdAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Configurable global cutoffs, rules, and Google Sheets parameters.",
+      "type": "object",
+      "properties": {
+        "placementCutoff": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" },
+        "updateCutoff": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" },
+        "cancelCutoff": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "maxLotsPerOrder": { "type": "number" },
+        "defaultHistoryDays": { "type": "number" },
+        "allowedOrderDaysAhead": { "type": "number" },
+        "calibrationOptional": { "type": "boolean" },
+        "hospitalOptional": { "type": "boolean" },
+        "blockEditStatuses": { "type": "array" },
+        "googleSheetId": { "type": "string", "maxLength": 160 },
+        "googleSheetsWebhookUrl": { "type": "string", "maxLength": 500 },
+        "ordersSheetName": { "type": "string", "maxLength": 80 },
+        "lotsSheetName": { "type": "string", "maxLength": 80 },
+        "clientsSheetName": { "type": "string", "maxLength": 80 },
+        "hospitalsSheetName": { "type": "string", "maxLength": 80 },
+        "sheetsLastMasterSyncAt": { "type": "string", "maxLength": 60 },
+        "sheetsStatus": { "type": "string", "maxLength": 40 },
+        "sheetsLastSyncAt": { "type": "string", "maxLength": 60 },
+        "sheetsLastSyncError": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["placementCutoff", "updateCutoff", "cancelCutoff", "timezone", "maxLotsPerOrder", "defaultHistoryDays", "updatedAt"]
+    },
+    "UnauthorizedAttempt": {
+      "title": "UnauthorizedAttempt",
+      "description": "Recorded attempt by an unregistered or unauthorized visitor to access ordering.",
+      "type": "object",
+      "properties": {
+        "attemptedName": { "type": "string", "maxLength": 120 },
+        "attemptedMobile": { "type": "string", "maxLength": 24 },
+        "attemptedEmail": { "type": "string", "maxLength": 160 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "maxLength": 300 },
+        "attemptedPath": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reason", "createdAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "System and administrator audit trail.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "maxLength": 80 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "targetType": { "type": "string", "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "actorUid", "actorName", "summary", "createdAt"]
+    },
+    "IdempotencyKey": {
+      "title": "IdempotencyKey",
+      "description": "Deduplication record ensuring duplicate submissions do not create duplicate orders.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 64 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "userId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/User" }, "description": "Authorized, pending, rejected, and suspended user profiles (PII-isolated)." },
+    "/hospitals/{hospitalId}": { "schema": { "$ref": "#/entities/Hospital" }, "description": "Authorized hospital master records." },
+    "/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Radiopharmaceutical product catalog." },
+    "/units/{unitId}": { "schema": { "$ref": "#/entities/Unit" }, "description": "Measurement units (Dose, mCi)." },
+    "/orders/{orderId}": { "schema": { "$ref": "#/entities/Order" }, "description": "Parent orders linked to up to 7 lots." },
+    "/orderLots/{lotId}": { "schema": { "$ref": "#/entities/OrderLot" }, "description": "Individual order lot items." },
+    "/orderAuditLogs/{logId}": { "schema": { "$ref": "#/entities/OrderAuditLog" }, "description": "Order update/cancel/status audit trail." },
+    "/webhookConfigurations/{configId}": { "schema": { "$ref": "#/entities/WebhookConfiguration" }, "description": "Admin-managed n8n webhook URLs." },
+    "/webhookLogs/{logId}": { "schema": { "$ref": "#/entities/WebhookLog" }, "description": "Webhook delivery execution logs." },
+    "/systemSettings/{settingId}": { "schema": { "$ref": "#/entities/SystemSettings" }, "description": "Global cutoff times, lot limits, and Sheets configuration." },
+    "/unauthorizedAttempts/{attemptId}": { "schema": { "$ref": "#/entities/UnauthorizedAttempt" }, "description": "Unauthorized access attempt records." },
+    "/adminAuditLogs/{logId}": { "schema": { "$ref": "#/entities/AdminAuditLog" }, "description": "Admin and system audit logs." },
+    "/idempotencyKeys/{key}": { "schema": { "$ref": "#/entities/IdempotencyKey" }, "description": "Order submission deduplication keys." }
+  }
+}

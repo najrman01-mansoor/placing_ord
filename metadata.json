@@ -1,0 +1,6 @@
+{
+  "name": "SHREEJI - Radiopharmaceutical Order Portal",
+  "description": "Enterprise radioactive medicine order management portal for Shreeji Imaging and Diagnostics Centre Pvt. Ltd. featuring multi-hospital multi-lot ordering, role-based access control, cutoff enforcement, analytics, Google Sheets sync, and n8n webhooks.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
