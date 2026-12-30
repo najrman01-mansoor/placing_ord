@@ -90,7 +90,8 @@ var DEFAULT_HEADERS = {
   ],
   summary: [
     'Order Date',
-    'Client Name',
+    'Hospital / Client',
+    'Person Name',
     'Mobile Number',
     'Product',
     'Total Lots',
@@ -399,9 +400,22 @@ function replaceLotRowsForOrder(sheet, orderId, lotRows, orderUpdateStatus) {
 }
 
 /**
- * Counts Lot Number sequentially (1, 2, 3...) by (Order Date + Product + Client)
+ * Counts Lot Number sequentially (1, 2, 3...) by (Order Date + Product + Hospital/Client)
  * across all active (non-Cancelled) rows in ORDER LOTS, and refreshes LOT SUMMARY tab.
+ * When one representative submits multi-lot orders across multiple hospitals, each hospital
+ * gets its own independent count (1, 2, 3...). Falls back to representative mobile/name
+ * when Hospital Name is blank or "Not specified".
  */
+function normalizeHospitalKey(raw) {
+  var s = String(raw || '').trim();
+  if (!s) return '';
+  var lower = s.toLowerCase();
+  if (lower === 'not specified' || lower === 'n/a' || lower === 'na' || lower === '-' || lower === 'none') {
+    return '';
+  }
+  return s;
+}
+
 function recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab) {
   var lotsSheet = ensureSheet(ss, lotsTab, DEFAULT_HEADERS.lots);
   var summarySheet = ensureSheet(ss, summaryTab, DEFAULT_HEADERS.summary);
@@ -417,6 +431,7 @@ function recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab) {
     var colDate = hMap['order date'];
     var colName = hMap['person name'] !== undefined ? hMap['person name'] : hMap['client name'];
     var colMobile = hMap['mobile number'] !== undefined ? hMap['mobile number'] : hMap['mobile'];
+    var colHospital = hMap['hospital name'] !== undefined ? hMap['hospital name'] : hMap['hospital'];
     var colProduct = hMap['product'];
     var colQty = hMap['order quantity'] !== undefined ? hMap['order quantity'] : hMap['quantity'];
     var colUnit = hMap['unit'];
@@ -437,24 +452,30 @@ function recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab) {
       var orderDate = colDate !== undefined ? normalizeDateCell(row[colDate], tz) : '';
       var personName = colName !== undefined ? String(row[colName] || '').trim() : '';
       var mobile = colMobile !== undefined ? String(row[colMobile] || '').trim() : '';
+      var hospitalRaw = colHospital !== undefined ? normalizeHospitalKey(row[colHospital]) : '';
       var product = colProduct !== undefined ? String(row[colProduct] || '').trim() : '';
       var qtyNum = colQty !== undefined ? (parseFloat(row[colQty]) || 0) : 0;
       var unit = colUnit !== undefined ? String(row[colUnit] || '').trim() : '';
       var status = colStatus !== undefined ? String(row[colStatus] || '').trim().toLowerCase() : '';
 
-      var hasKey = Boolean(orderDate || product || mobile || personName);
+      var hasKey = Boolean(orderDate || product || hospitalRaw || mobile || personName);
       if (!hasKey) {
         lotNumOut.push(['']);
         continue;
       }
 
-      var clientKey = normalizeClientKey(mobile, personName);
+      // Group each hospital client independently (even if placed by the same representative).
+      // Fall back to representative mobile/name when no hospital is specified on the lot.
+      var clientKey = hospitalRaw
+        ? ('hosp:' + hospitalRaw.replace(/\s+/g, ' ').toLowerCase())
+        : ('rep:' + normalizeClientKey(mobile, personName));
       var groupKey = orderDate + '||' + product.toLowerCase() + '||' + clientKey;
 
       if (!summaryMap[groupKey]) {
         summaryMap[groupKey] = {
           orderDate: orderDate,
-          clientName: personName || mobile || 'Unknown',
+          hospitalClient: hospitalRaw || personName || mobile || 'Unknown',
+          personName: personName || '',
           mobile: mobile,
           product: product || 'Unspecified',
           totalLots: 0,
@@ -463,8 +484,8 @@ function recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab) {
           cancelledLots: 0,
         };
       } else {
-        if (personName && summaryMap[groupKey].clientName === 'Unknown') {
-          summaryMap[groupKey].clientName = personName;
+        if (personName && !summaryMap[groupKey].personName) {
+          summaryMap[groupKey].personName = personName;
         }
         if (unit && !summaryMap[groupKey].unit) {
           summaryMap[groupKey].unit = unit;
@@ -491,11 +512,19 @@ function recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab) {
     }
   }
 
-  // Rewrite LOT SUMMARY tab with fresh counts grouped by Date + Product + Client
+  // Rewrite LOT SUMMARY tab header + rows cleanly (auto-generated summary tab)
+  var clearCols = Math.max(DEFAULT_HEADERS.summary.length, summarySheet.getLastColumn());
   var existingSummaryRows = summarySheet.getLastRow();
-  if (existingSummaryRows >= 2) {
-    summarySheet.getRange(2, 1, existingSummaryRows - 1, Math.max(DEFAULT_HEADERS.summary.length, summarySheet.getLastColumn())).clearContent();
+  if (existingSummaryRows >= 1) {
+    summarySheet.getRange(1, 1, existingSummaryRows, clearCols).clearContent();
   }
+  ensureCapacity(summarySheet, 1, DEFAULT_HEADERS.summary.length);
+  summarySheet.getRange(1, 1, 1, DEFAULT_HEADERS.summary.length)
+    .setValues([DEFAULT_HEADERS.summary])
+    .setFontWeight('bold')
+    .setBackground('#F3F4F6')
+    .setFontColor('#202124');
+  summarySheet.setFrozenRows(1);
 
   var keys = Object.keys(summaryMap).sort();
   if (keys.length > 0) {
@@ -503,7 +532,8 @@ function recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab) {
       var s = summaryMap[k];
       return [
         s.orderDate,
-        s.clientName,
+        s.hospitalClient,
+        s.personName,
         s.mobile,
         s.product,
         s.totalLots,
@@ -552,10 +582,10 @@ function doGet(e) {
   return jsonResponse({
     ok: true,
     service: 'SHREEJI Google Sheets Sync Bridge',
-    version: '1.5',
+    version: '1.6',
     columns_added: ['Remarks', 'Update Status', 'Lot Number'],
-    features: ['lot_number_by_date_product_client', 'lot_summary_tab', 'per_lot_update_status', 'remarks_column_mapping', 'sheet_menu_recount'],
-    message: 'Web app v1.5 is live. Counts Lot Numbers sequentially by Date + Product + Client, updates LOT SUMMARY, syncs Remarks/Remark, and tracks Update Status per lot.',
+    features: ['lot_number_by_date_product_hospital_client', 'lot_summary_tab', 'per_lot_update_status', 'remarks_column_mapping', 'sheet_menu_recount'],
+    message: 'Web app v1.6 is live. Counts Lot Numbers sequentially by Date + Product + Hospital/Client (even across multi-hospital orders from one representative).',
   });
 }
 
@@ -583,14 +613,14 @@ function doPost(e) {
       var testRecount = recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab);
       return jsonResponse({
         ok: true,
-        version: '1.5',
+        version: '1.6',
         event: 'sheets.test',
         spreadsheet: ss.getName(),
         tabs: [ordersTab, lotsTab, clientsTab, hospitalsTab, summaryTab],
         lots_headers: DEFAULT_HEADERS.lots,
         summary_groups: testRecount.groups,
         active_lots_counted: testRecount.activeLotsCounted,
-        message: 'Connected (Script v1.5)! All 5 tabs ready, Remarks synced, per-lot Update Status enabled, and ' + testRecount.activeLotsCounted + ' lot(s) counted by Date + Product + Client across ' + testRecount.groups + ' group(s).',
+        message: 'Connected (Script v1.6)! All 5 tabs ready and ' + testRecount.activeLotsCounted + ' lot(s) counted by Date + Product + Hospital/Client across ' + testRecount.groups + ' group(s).',
       });
     }
 
@@ -598,11 +628,11 @@ function doPost(e) {
       var recountStats = recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab);
       return jsonResponse({
         ok: true,
-        version: '1.5',
+        version: '1.6',
         event: 'sheets.recount_lots',
         summary_groups: recountStats.groups,
         active_lots_counted: recountStats.activeLotsCounted,
-        message: 'Recounted ' + recountStats.activeLotsCounted + ' active lot(s) by Date + Product + Client across ' + recountStats.groups + ' group(s). Updated "' + summaryTab + '" tab.',
+        message: 'Recounted ' + recountStats.activeLotsCounted + ' active lot(s) by Date + Product + Hospital/Client across ' + recountStats.groups + ' group(s). Updated "' + summaryTab + '" tab.',
       });
     }
 
@@ -636,13 +666,13 @@ function doPost(e) {
       var syncStats = recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab);
       return jsonResponse({
         ok: true,
-        version: '1.5',
+        version: '1.6',
         event: 'sheets.sync',
         order_id: payload.order_row ? payload.order_row.order_id : null,
         lots_written: Array.isArray(payload.lot_rows) ? payload.lot_rows.length : 0,
         summary_groups: syncStats.groups,
         active_lots_counted: syncStats.activeLotsCounted,
-        message: 'Order synced (including Remarks) and ' + syncStats.activeLotsCounted + ' lot(s) counted by Date + Product + Client.',
+        message: 'Order synced and ' + syncStats.activeLotsCounted + ' lot(s) counted by Date + Product + Hospital/Client.',
       });
     }
 
