@@ -695,12 +695,12 @@ app.post('/api/sheets/sync', rateLimit(30), async (req: Request, res: Response) 
       if (parsedResp && parsedResp.message) {
         customMessage = String(parsedResp.message);
       }
-      if (mode === 'test' && parsedResp && parsedResp.version !== '1.4') {
+      if ((mode === 'test' || mode === 'recount') && parsedResp && parsedResp.version !== '1.5') {
         return res.status(200).json({
           success: false,
           status: 'Failed',
           httpStatus: result.httpStatus,
-          message: 'Your Google Sheet is still running an older Apps Script version. Copy the latest v1.4 Apps Script (maps Remarks/Remark column for flight info & queries, tracks Update Status per lot, counts Lot Numbers by Date + Product + Client, and updates LOT SUMMARY), paste it in Extensions → Apps Script, Save, then Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy.',
+          message: 'Your Google Sheet is still running an older Apps Script version. Copy the latest v1.5 Apps Script (counts Lot Numbers by Date + Product + Client with header aliases, adds SHREEJI menu in Google Sheet, updates LOT SUMMARY, syncs Remarks, and tracks Update Status per lot), paste it in Extensions → Apps Script, Save, then Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy.',
           syncedAt: now.isoOffset,
         });
       }

@@ -483,10 +483,10 @@ export function AdminIntegrationsTab({
               <div className="space-y-1">
                 <div className="text-xs font-bold text-[#202124] inline-flex items-center gap-1.5">
                   <Code2 className="w-4 h-4 text-[#D71920]" />
-                  Connect Google Sheet Easily (Built-in Google Apps Script v1.4)
+                  Connect Google Sheet Easily (Built-in Google Apps Script v1.5)
                 </div>
                 <p className="text-[11px] text-[#5F6368]">
-                  Syncs lot <strong>Remarks</strong> (flight no., landing time, queries), marks <strong>Update Status</strong> only on changed lot(s), counts <strong>Lot Number</strong> (1, 2, 3...) by <strong>Order Date + Product + Client</strong>, and maintains a live <strong>LOT SUMMARY</strong> tab.
+                  Counts <strong>Lot Number</strong> (1, 2, 3...) by <strong>Order Date + Product + Client</strong> in <strong>ORDER LOTS</strong>, refreshes <strong>LOT SUMMARY</strong>, adds a <strong>SHREEJI → Recount</strong> menu inside Google Sheets, syncs <strong>Remarks</strong>, and marks <strong>Update Status</strong> only on changed lot(s).
                 </p>
                 <ol className="text-[11px] text-[#5F6368] list-decimal list-inside space-y-0.5">
                   <li>Open your Google Sheet → <strong>Extensions → Apps Script</strong>.</li>
