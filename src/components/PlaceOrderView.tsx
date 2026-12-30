@@ -29,6 +29,7 @@ import {
   getZonedCurrentMinutes,
   getZonedTodayYmd,
 } from '../lib/utils';
+import { TimeInput24h, isValidTime24h } from './TimeInput24h';
 
 interface PlaceOrderViewProps {
   user: UserProfile;
@@ -207,6 +208,8 @@ export function PlaceOrderView({
         errs[lot.tempId] = 'Select a unit.';
       } else if (!settings.calibrationOptional && !lot.calibrationTime) {
         errs[lot.tempId] = 'Calibration time is required.';
+      } else if (lot.calibrationTime && !isValidTime24h(lot.calibrationTime)) {
+        errs[lot.tempId] = 'Enter a valid 24-hour calibration time (HH:MM, e.g. 09:30 or 18:45).';
       } else if (!settings.hospitalOptional && !lot.hospitalId) {
         errs[lot.tempId] = 'Hospital selection is required.';
       } else if (
@@ -332,7 +335,8 @@ export function PlaceOrderView({
                   <th className="py-2.5 pr-4 font-medium">Product</th>
                   <th className="py-2.5 pr-4 font-medium text-right">Quantity</th>
                   <th className="py-2.5 pr-4 font-medium">Calibration</th>
-                  <th className="py-2.5 font-medium">Hospital</th>
+                  <th className="py-2.5 pr-4 font-medium">Hospital</th>
+                  <th className="py-2.5 font-medium">Remark</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -346,7 +350,8 @@ export function PlaceOrderView({
                     <td className="py-3 pr-4 font-mono text-xs text-[#5F6368]">
                       {l.calibrationTime || 'Not provided'}
                     </td>
-                    <td className="py-3 text-[#202124]">{l.hospitalName || 'Not specified'}</td>
+                    <td className="py-3 pr-4 text-[#202124]">{l.hospitalName || 'Not specified'}</td>
+                    <td className="py-3 text-xs text-[#5F6368] max-w-[220px] break-words">{l.remarks || '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -585,12 +590,11 @@ export function PlaceOrderView({
                   <label className="block text-xs font-medium text-[#5F6368] mb-1.5">
                     Calibration Time {!settings.calibrationOptional ? '*' : '(24h, optional)'}
                   </label>
-                  <input
-                    type="time"
-                    step="60"
+                  <TimeInput24h
                     value={lot.calibrationTime}
-                    onChange={(e) => updateLot(lot.tempId, { calibrationTime: e.target.value })}
-                    className="w-full min-h-[44px] px-3 py-2 text-sm font-mono bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#D71920]/20 focus:border-[#D71920]"
+                    onChange={(val) => updateLot(lot.tempId, { calibrationTime: val })}
+                    placeholder="e.g. 09:30"
+                    allowClear
                   />
                 </div>
 
@@ -633,6 +637,39 @@ export function PlaceOrderView({
                     </select>
                   )}
                 </div>
+              </div>
+
+              <div className="mt-4">
+                <div className="flex items-center justify-between mb-1.5 gap-2">
+                  <label htmlFor={`remark-${lot.tempId}`} className="block text-xs font-medium text-[#5F6368]">
+                    Remark (optional — Flight No., Landing Time, or Order Query)
+                  </label>
+                  <div className="flex items-center gap-3">
+                    {idx === 0 && lots.length > 1 && lot.remarks.trim() && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLots((prev) => prev.map((item) => ({ ...item, remarks: lot.remarks })))
+                        }
+                        className="text-[11px] font-semibold text-[#D71920] hover:underline cursor-pointer"
+                      >
+                        Apply to all lots
+                      </button>
+                    )}
+                    <span className="text-[11px] font-mono text-[#5F6368]">
+                      {lot.remarks.length}/300
+                    </span>
+                  </div>
+                </div>
+                <textarea
+                  id={`remark-${lot.tempId}`}
+                  rows={2}
+                  maxLength={300}
+                  value={lot.remarks}
+                  onChange={(e) => updateLot(lot.tempId, { remarks: e.target.value })}
+                  placeholder="e.g. Flight AI-101, landing 06:30 AM, urgent dispatch or any query regarding this order..."
+                  className="w-full px-3.5 py-2 text-sm bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#D71920]/20 focus:border-[#D71920] resize-y"
+                />
               </div>
 
               {err && <p className="mt-3 text-xs font-medium text-red-700">{err}</p>}
@@ -729,7 +766,8 @@ export function PlaceOrderView({
                       <th className="py-2 pr-3 font-medium">Product</th>
                       <th className="py-2 pr-3 font-medium text-right">Quantity</th>
                       <th className="py-2 pr-3 font-medium">Calibration</th>
-                      <th className="py-2 font-medium">Hospital</th>
+                      <th className="py-2 pr-3 font-medium">Hospital</th>
+                      <th className="py-2 font-medium">Remark</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
@@ -743,7 +781,7 @@ export function PlaceOrderView({
                         <td className="py-2.5 pr-3 font-mono text-xs text-[#5F6368]">
                           {l.calibrationTime || 'Not provided'}
                         </td>
-                        <td className="py-2.5 text-[#202124]">
+                        <td className="py-2.5 pr-3 text-[#202124]">
                           {l.hospitalName ? (
                             <span className="inline-flex items-center gap-1.5">
                               <Building2 className="w-3.5 h-3.5 text-[#5F6368]" />
@@ -752,6 +790,9 @@ export function PlaceOrderView({
                           ) : (
                             <span className="text-[#5F6368]">Not specified</span>
                           )}
+                        </td>
+                        <td className="py-2.5 text-xs text-[#5F6368] max-w-[200px] break-words">
+                          {l.remarks.trim() || '—'}
                         </td>
                       </tr>
                     ))}

@@ -40,6 +40,7 @@ import {
   syncOrderToGoogleSheets,
 } from '../../lib/services';
 import { extractGoogleSheetId, formatTimestampIST, generateEventId, getZonedIsoOffset, toWebhookDocId } from '../../lib/utils';
+import { TimeInput24h } from '../TimeInput24h';
 
 interface AdminIntegrationsTabProps {
   mode: 'settings' | 'webhooks';
@@ -360,15 +361,30 @@ export function AdminIntegrationsTab({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-medium text-[#5F6368] mb-1">Order Placement Cutoff (24h)</label>
-              <input type="time" value={formSettings.placementCutoff} onChange={(e) => setFormSettings({ ...formSettings, placementCutoff: e.target.value })} className="w-full px-3 py-2 text-sm font-mono border border-gray-300 rounded-lg" />
+              <TimeInput24h
+                value={formSettings.placementCutoff}
+                onChange={(val) => setFormSettings({ ...formSettings, placementCutoff: val })}
+                placeholder="HH:MM"
+                className="w-full px-3 py-2 text-sm font-mono bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#D71920]/20 focus:border-[#D71920]"
+              />
             </div>
             <div>
               <label className="block text-xs font-medium text-[#5F6368] mb-1">Order Update Cutoff (24h)</label>
-              <input type="time" value={formSettings.updateCutoff} onChange={(e) => setFormSettings({ ...formSettings, updateCutoff: e.target.value })} className="w-full px-3 py-2 text-sm font-mono border border-gray-300 rounded-lg" />
+              <TimeInput24h
+                value={formSettings.updateCutoff}
+                onChange={(val) => setFormSettings({ ...formSettings, updateCutoff: val })}
+                placeholder="HH:MM"
+                className="w-full px-3 py-2 text-sm font-mono bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#D71920]/20 focus:border-[#D71920]"
+              />
             </div>
             <div>
               <label className="block text-xs font-medium text-[#5F6368] mb-1">Order Cancellation Cutoff (24h)</label>
-              <input type="time" value={formSettings.cancelCutoff} onChange={(e) => setFormSettings({ ...formSettings, cancelCutoff: e.target.value })} className="w-full px-3 py-2 text-sm font-mono border border-gray-300 rounded-lg" />
+              <TimeInput24h
+                value={formSettings.cancelCutoff}
+                onChange={(val) => setFormSettings({ ...formSettings, cancelCutoff: val })}
+                placeholder="HH:MM"
+                className="w-full px-3 py-2 text-sm font-mono bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#D71920]/20 focus:border-[#D71920]"
+              />
             </div>
             <div>
               <label className="block text-xs font-medium text-[#5F6368] mb-1">Timezone</label>
@@ -467,10 +483,10 @@ export function AdminIntegrationsTab({
               <div className="space-y-1">
                 <div className="text-xs font-bold text-[#202124] inline-flex items-center gap-1.5">
                   <Code2 className="w-4 h-4 text-[#D71920]" />
-                  Connect Google Sheet Easily (Built-in Google Apps Script v1.3)
+                  Connect Google Sheet Easily (Built-in Google Apps Script v1.4)
                 </div>
                 <p className="text-[11px] text-[#5F6368]">
-                  Marks <strong>Update Status</strong> only on the specific lot(s) changed, counts <strong>Lot Number</strong> (1, 2, 3...) by <strong>Order Date + Product + Client</strong> in <strong>ORDER LOTS</strong>, and maintains a live <strong>LOT SUMMARY</strong> tab.
+                  Syncs lot <strong>Remarks</strong> (flight no., landing time, queries), marks <strong>Update Status</strong> only on changed lot(s), counts <strong>Lot Number</strong> (1, 2, 3...) by <strong>Order Date + Product + Client</strong>, and maintains a live <strong>LOT SUMMARY</strong> tab.
                 </p>
                 <ol className="text-[11px] text-[#5F6368] list-decimal list-inside space-y-0.5">
                   <li>Open your Google Sheet → <strong>Extensions → Apps Script</strong>.</li>

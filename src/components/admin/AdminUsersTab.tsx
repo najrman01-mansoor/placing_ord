@@ -15,6 +15,7 @@ import {
   sanitizeMobile,
 } from '../../lib/utils';
 import { UserStatusLabel } from '../StatusBadge';
+import { TimeInput24h } from '../TimeInput24h';
 
 interface AdminUsersTabProps {
   admin: UserProfile;
@@ -614,11 +615,11 @@ export function AdminUsersTab({ admin, users, hospitals, settings, onRefresh }: 
                           </button>
                         )}
                       </div>
-                      <input
-                        type="time"
+                      <TimeInput24h
                         value={modalUser.customPlacementCutoff || ''}
-                        onChange={(e) => setModalUser({ ...modalUser, customPlacementCutoff: e.target.value })}
-                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-gray-300 rounded-lg"
+                        onChange={(val) => setModalUser({ ...modalUser, customPlacementCutoff: val })}
+                        placeholder="HH:MM"
+                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#D71920]/20 focus:border-[#D71920]"
                       />
                     </div>
                     <div>
@@ -684,11 +685,11 @@ export function AdminUsersTab({ admin, users, hospitals, settings, onRefresh }: 
                           </button>
                         )}
                       </div>
-                      <input
-                        type="time"
+                      <TimeInput24h
                         value={modalUser.orderWindowStart || ''}
-                        onChange={(e) => setModalUser({ ...modalUser, orderWindowStart: e.target.value })}
-                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-gray-300 rounded-lg"
+                        onChange={(val) => setModalUser({ ...modalUser, orderWindowStart: val })}
+                        placeholder="HH:MM"
+                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#D71920]/20 focus:border-[#D71920]"
                       />
                     </div>
                     <div>
@@ -704,11 +705,11 @@ export function AdminUsersTab({ admin, users, hospitals, settings, onRefresh }: 
                           </button>
                         )}
                       </div>
-                      <input
-                        type="time"
+                      <TimeInput24h
                         value={modalUser.orderWindowEnd || ''}
-                        onChange={(e) => setModalUser({ ...modalUser, orderWindowEnd: e.target.value })}
-                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-gray-300 rounded-lg"
+                        onChange={(val) => setModalUser({ ...modalUser, orderWindowEnd: val })}
+                        placeholder="HH:MM"
+                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#D71920]/20 focus:border-[#D71920]"
                       />
                     </div>
                   </div>
@@ -752,11 +753,11 @@ export function AdminUsersTab({ admin, users, hospitals, settings, onRefresh }: 
                           </button>
                         )}
                       </div>
-                      <input
-                        type="time"
+                      <TimeInput24h
                         value={modalUser.customUpdateCutoff || ''}
-                        onChange={(e) => setModalUser({ ...modalUser, customUpdateCutoff: e.target.value })}
-                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-gray-300 rounded-lg"
+                        onChange={(val) => setModalUser({ ...modalUser, customUpdateCutoff: val })}
+                        placeholder="HH:MM"
+                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#D71920]/20 focus:border-[#D71920]"
                       />
                     </div>
                   </div>
@@ -789,11 +790,11 @@ export function AdminUsersTab({ admin, users, hospitals, settings, onRefresh }: 
                           </button>
                         )}
                       </div>
-                      <input
-                        type="time"
+                      <TimeInput24h
                         value={modalUser.customCancelCutoff || ''}
-                        onChange={(e) => setModalUser({ ...modalUser, customCancelCutoff: e.target.value })}
-                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-gray-300 rounded-lg"
+                        onChange={(val) => setModalUser({ ...modalUser, customCancelCutoff: val })}
+                        placeholder="HH:MM"
+                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#D71920]/20 focus:border-[#D71920]"
                       />
                     </div>
                   </div>

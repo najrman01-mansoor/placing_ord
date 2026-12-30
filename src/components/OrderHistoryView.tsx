@@ -49,6 +49,7 @@ import {
   getZonedTodayYmd,
 } from '../lib/utils';
 import { OrderStatusLabel } from './StatusBadge';
+import { TimeInput24h } from './TimeInput24h';
 
 type DatePreset = 'today' | 'yesterday' | 'last3' | 'custom';
 
@@ -297,6 +298,9 @@ export function OrderHistoryView({
       if ((ol.calibrationTime || '') !== (d.calibrationTime || '')) {
         diffs.push({ lotLabel: label, field: 'Calibration', from: ol.calibrationTime || 'None', to: d.calibrationTime || 'None' });
       }
+      if ((ol.remarks || '').trim() !== (d.remarks || '').trim()) {
+        diffs.push({ lotLabel: label, field: 'Remark', from: ol.remarks || 'None', to: d.remarks.trim() || 'None' });
+      }
     });
     return diffs;
   }, [editingOrder, editDrafts, lotsByOrder]);
@@ -390,6 +394,7 @@ export function OrderHistoryView({
           'Quantity': l.quantity,
           'Unit': l.unit,
           'Calibration Time': l.calibrationTime || '',
+          'Remarks': l.remarks || '',
           'Status': l.status,
         });
       }
@@ -652,6 +657,7 @@ export function OrderHistoryView({
                             <th className="py-2.5 px-3 font-medium text-right">Quantity</th>
                             <th className="py-2.5 px-3 font-medium">Calibration</th>
                             <th className="py-2.5 px-3 font-medium">Hospital</th>
+                            <th className="py-2.5 px-3 font-medium">Remark</th>
                             <th className="py-2.5 px-3 font-medium">Status</th>
                           </tr>
                         </thead>
@@ -667,6 +673,7 @@ export function OrderHistoryView({
                                 {l.calibrationTime || 'Not provided'}
                               </td>
                               <td className="py-2.5 px-3 text-[#202124]">{l.hospitalName || 'Not specified'}</td>
+                              <td className="py-2.5 px-3 text-[#5F6368] max-w-[220px] break-words">{l.remarks || '—'}</td>
                               <td className="py-2.5 px-3">
                                 <OrderStatusLabel status={l.status} />
                               </td>
@@ -857,15 +864,16 @@ export function OrderHistoryView({
                             <option key={p.id} value={p.id}>{p.name}</option>
                           ))}
                         </select>
-                        <input
-                          type="time"
+                        <TimeInput24h
                           value={d.calibrationTime}
-                          onChange={(e) =>
+                          onChange={(val) =>
                             setEditDrafts((p) =>
-                              p.map((x) => (x.tempId === d.tempId ? { ...x, calibrationTime: e.target.value } : x))
+                              p.map((x) => (x.tempId === d.tempId ? { ...x, calibrationTime: val } : x))
                             )
                           }
-                          className="px-3 py-2 text-xs font-mono border border-gray-300 rounded-lg"
+                          placeholder="HH:MM (24h)"
+                          allowClear
+                          className="w-full px-3 py-2 text-xs font-mono bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#D71920]/20 focus:border-[#D71920]"
                         />
                         {authorizedHospitals.length === 1 ? (
                           <div className="px-3 py-2 text-xs font-medium text-[#202124] bg-[#F7F8FA] border border-gray-200 rounded-lg flex items-center truncate">
@@ -894,6 +902,26 @@ export function OrderHistoryView({
                             ))}
                           </select>
                         )}
+                      </div>
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-[11px] font-medium text-[#5F6368]">
+                            Remark (Flight No., Landing Time, or Query)
+                          </label>
+                          <span className="text-[11px] font-mono text-[#5F6368]">{(d.remarks || '').length}/300</span>
+                        </div>
+                        <input
+                          type="text"
+                          maxLength={300}
+                          value={d.remarks || ''}
+                          onChange={(e) =>
+                            setEditDrafts((p) =>
+                              p.map((x) => (x.tempId === d.tempId ? { ...x, remarks: e.target.value } : x))
+                            )
+                          }
+                          placeholder="e.g. Flight AI-101, landing 06:30 AM, urgent dispatch / query..."
+                          className="w-full px-3 py-2 text-xs bg-white border border-gray-300 rounded-lg"
+                        />
                       </div>
                     </div>
                   ))}

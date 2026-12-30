@@ -835,6 +835,7 @@ export interface SubmitOrderResult {
     quantity: number;
     unit: string;
     calibrationTime: string;
+    remarks?: string;
   }>;
   webhookStatus: 'Pending' | 'Delivered' | 'Failed' | 'Disabled';
   sheetsSyncStatus: 'Pending' | 'Synced' | 'Failed' | 'Not Configured';
@@ -985,6 +986,7 @@ export async function submitOrderWithLots(params: {
       quantity: l.quantity,
       unit: l.unit,
       calibration_time: l.calibrationTime || null,
+      remarks: l.remarks || null,
       status: 'Submitted',
     })),
   };
@@ -1186,6 +1188,7 @@ export async function updateOrderWithLots(params: {
       quantity: l.quantity,
       unit: l.unit,
       calibration_time: l.calibrationTime || null,
+      remarks: l.remarks || null,
       status: l.status,
     })),
     lots: finalLots.map((l) => ({
@@ -1195,6 +1198,7 @@ export async function updateOrderWithLots(params: {
       quantity: l.quantity,
       unit: l.unit,
       calibration_time: l.calibrationTime || null,
+      remarks: l.remarks || null,
       status: l.status,
     })),
     changes,
@@ -1318,6 +1322,7 @@ export async function cancelOrderWithLots(params: {
       quantity: l.quantity,
       unit: l.unit,
       calibration_time: l.calibrationTime || null,
+      remarks: l.remarks || null,
       status: 'Cancelled',
     })),
   };
