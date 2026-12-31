@@ -332,6 +332,9 @@ export function OrderHistoryView({
         updatedLots: editDrafts,
         changes: computedChanges,
         settings,
+        onSyncComplete: () => {
+          void loadData();
+        },
       });
       setEditingOrder(null);
       setShowDiffConfirm(false);
@@ -354,6 +357,9 @@ export function OrderHistoryView({
         lots: lotsByOrder.get(cancellingOrder.orderId) || [],
         reason: cancelReason.trim(),
         settings,
+        onSyncComplete: () => {
+          void loadData();
+        },
       });
       setCancellingOrder(null);
       await loadData();

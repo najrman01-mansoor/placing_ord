@@ -3,6 +3,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  runTransaction,
   setDoc,
   updateDoc,
   writeBatch,
@@ -32,9 +33,9 @@ import {
 import {
   buildClientValidityPayload,
   exportToCsv,
+  formatSequentialOrderId,
   generateEventId,
   generateLotId,
-  generateOrderId,
   generateSafeId,
   getZonedIsoOffset,
   getZonedTodayYmd,
@@ -849,118 +850,152 @@ export async function submitOrderWithLots(params: {
   lots: LotDraft[];
   idempotencyKey: string;
   settings: SystemSettingsRecord;
+  onSyncComplete?: (status: {
+    orderId: string;
+    webhookStatus: 'Delivered' | 'Failed' | 'Disabled';
+    sheetsSyncStatus: 'Synced' | 'Failed' | 'Not Configured';
+    sheetsSyncMessage?: string;
+  }) => void;
 }): Promise<SubmitOrderResult> {
-  const { user, orderDate, lots, idempotencyKey, settings } = params;
+  const { user, orderDate, lots, idempotencyKey, settings, onSyncComplete } = params;
 
-  // Deduplication check
-  try {
-    const existingKey = await getDoc(doc(db, 'idempotencyKeys', idempotencyKey));
-    if (existingKey.exists()) {
-      throw new Error('This order submission has already been processed.');
-    }
-  } catch (err) {
-    if (err instanceof Error && err.message.includes('already been processed')) throw err;
-    // If key does not exist, proceed (Firestore returns PERMISSION_DENIED on non-existent doc with existing().userId check)
+  // Run idempotency deduplication check and server cutoff verification in parallel
+  const [dupResult, cutoff] = await Promise.all([
+    getDoc(doc(db, 'idempotencyKeys', idempotencyKey)).catch(() => null),
+    checkOrderCutoff({
+      action: 'place',
+      orderDate,
+      settings,
+      clientValidity: buildClientValidityPayload(user),
+    }),
+  ]);
+  if (dupResult && dupResult.exists()) {
+    throw new Error('This order submission has already been processed.');
   }
-
-  // Server-side cutoff + AERB NOC & client ordering validity verification
-  const cutoff = await checkOrderCutoff({
-    action: 'place',
-    orderDate,
-    settings,
-    clientValidity: buildClientValidityPayload(user),
-  });
   if (!cutoff.allowed) {
     throw new Error(cutoff.reason);
   }
 
-  const orderId = generateOrderId(orderDate);
   const eventId = generateEventId();
+  const auditId = generateSafeId('OAL');
   const submittedAtIso = cutoff.serverTime.isoOffset || getZonedIsoOffset(settings.timezone);
 
   const uniqueHospitalIds = Array.from(new Set(lots.map((l) => l.hospitalId).filter(Boolean))).slice(0, 7);
   const uniqueHospitalNames = Array.from(new Set(lots.map((l) => l.hospitalName).filter(Boolean))).slice(0, 7);
 
-  const batch = writeBatch(db);
-
-  batch.set(doc(db, 'idempotencyKeys', idempotencyKey), {
-    orderId,
-    userId: user.uid,
-    createdAt: serverTimestamp(),
-  });
-
-  batch.set(doc(db, 'orders', orderId), {
-    orderId,
-    orderDate,
-    userId: user.uid,
-    userName: user.fullName,
-    userMobile: user.mobile,
-    userEmail: user.email || '',
-    organization: user.organization || '',
-    hospitalIds: uniqueHospitalIds,
-    hospitalNames: uniqueHospitalNames,
-    totalLots: lots.length,
-    status: 'Submitted',
-    idempotencyKey,
-    webhookStatus: 'Pending',
-    sheetsSyncStatus: 'Pending',
-    lastEventId: eventId,
-    submittedAtIso,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-
-  const savedLots = lots.map((lot, idx) => {
-    const lotNumber = idx + 1;
-    const lotId = generateLotId(orderId, lotNumber);
-    const qty = Number(lot.quantity);
-    batch.set(doc(db, 'orderLots', lotId), {
-      lotId,
-      orderId,
-      lotNumber,
-      orderDate,
-      userId: user.uid,
-      userName: user.fullName,
-      userMobile: user.mobile,
-      hospitalId: lot.hospitalId || '',
-      hospitalName: lot.hospitalName || '',
-      productId: lot.productId,
-      productName: lot.productName,
-      quantity: qty,
-      unit: lot.unit,
-      calibrationTime: lot.calibrationTime || '',
-      status: 'Submitted',
-      remarks: (lot.remarks || '').slice(0, 300),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    return {
-      lotId,
-      lotNumber,
-      hospitalName: lot.hospitalName || '',
-      productName: lot.productName,
-      quantity: qty,
-      unit: lot.unit,
-      calibrationTime: lot.calibrationTime || '',
-      remarks: (lot.remarks || '').slice(0, 300),
-      status: 'Submitted' as OrderStatus,
-    };
-  });
-
-  const auditId = generateSafeId('OAL');
-  batch.set(doc(db, 'orderAuditLogs', auditId), {
-    orderId,
-    userId: user.uid,
-    actorName: user.fullName,
-    action: 'created',
-    summary: `Submitted ${lots.length} lot(s) for ${orderDate}.`,
-    createdAt: serverTimestamp(),
-  });
+  let orderId = '';
+  let savedLots: Array<{
+    lotId: string;
+    lotNumber: number;
+    hospitalName: string;
+    productName: string;
+    quantity: number;
+    unit: string;
+    calibrationTime: string;
+    remarks: string;
+    status: OrderStatus;
+  }> = [];
 
   try {
-    await batch.commit();
+    const txResult = await runTransaction(db, async (tx) => {
+      const counterRef = doc(db, 'counters', 'orders');
+      const counterSnap = await tx.get(counterRef);
+      const currentLast = counterSnap.exists() ? Number(counterSnap.data().lastNumber || 0) : 0;
+      const nextNumber = Number.isFinite(currentLast) && currentLast >= 0 ? Math.floor(currentLast) + 1 : 1;
+      const nextOrderId = formatSequentialOrderId(orderDate, nextNumber);
+
+      if (counterSnap.exists()) {
+        tx.update(counterRef, {
+          lastNumber: nextNumber,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        tx.set(counterRef, {
+          lastNumber: nextNumber,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      tx.set(doc(db, 'idempotencyKeys', idempotencyKey), {
+        orderId: nextOrderId,
+        userId: user.uid,
+        createdAt: serverTimestamp(),
+      });
+
+      tx.set(doc(db, 'orders', nextOrderId), {
+        orderId: nextOrderId,
+        orderDate,
+        userId: user.uid,
+        userName: user.fullName,
+        userMobile: user.mobile,
+        userEmail: user.email || '',
+        organization: user.organization || '',
+        hospitalIds: uniqueHospitalIds,
+        hospitalNames: uniqueHospitalNames,
+        totalLots: lots.length,
+        status: 'Submitted',
+        idempotencyKey,
+        webhookStatus: 'Pending',
+        sheetsSyncStatus: 'Pending',
+        lastEventId: eventId,
+        submittedAtIso,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      const txLots = lots.map((lot, idx) => {
+        const lotNumber = idx + 1;
+        const lotId = generateLotId(nextOrderId, lotNumber);
+        const qty = Number(lot.quantity);
+        tx.set(doc(db, 'orderLots', lotId), {
+          lotId,
+          orderId: nextOrderId,
+          lotNumber,
+          orderDate,
+          userId: user.uid,
+          userName: user.fullName,
+          userMobile: user.mobile,
+          hospitalId: lot.hospitalId || '',
+          hospitalName: lot.hospitalName || '',
+          productId: lot.productId,
+          productName: lot.productName,
+          quantity: qty,
+          unit: lot.unit,
+          calibrationTime: lot.calibrationTime || '',
+          status: 'Submitted',
+          remarks: (lot.remarks || '').slice(0, 300),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return {
+          lotId,
+          lotNumber,
+          hospitalName: lot.hospitalName || '',
+          productName: lot.productName,
+          quantity: qty,
+          unit: lot.unit,
+          calibrationTime: lot.calibrationTime || '',
+          remarks: (lot.remarks || '').slice(0, 300),
+          status: 'Submitted' as OrderStatus,
+        };
+      });
+
+      tx.set(doc(db, 'orderAuditLogs', auditId), {
+        orderId: nextOrderId,
+        userId: user.uid,
+        actorName: user.fullName,
+        action: 'created',
+        summary: `Submitted ${lots.length} lot(s) for ${orderDate}.`,
+        createdAt: serverTimestamp(),
+      });
+
+      return { orderId: nextOrderId, savedLots: txLots };
+    });
+
+    orderId = txResult.orderId;
+    savedLots = txResult.savedLots;
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `orders/${orderId}`);
+    handleFirestoreError(err, OperationType.WRITE, 'orders');
   }
 
   // Build exact n8n JSON payload specified in prompt
@@ -991,45 +1026,56 @@ export async function submitOrderWithLots(params: {
     })),
   };
 
-  const freshSettings = await resolveFreshSettings(settings);
+  // Run webhook and Google Sheets sync in the background so order confirmation is instant
+  void (async () => {
+    try {
+      const freshSettings = await resolveFreshSettings(settings);
+      const [whResult, sheetsResult] = await Promise.all([
+        dispatchWebhookEvent({ eventType: 'order.created', orderId, payload: webhookPayload }),
+        syncOrderToGoogleSheets({
+          order: {
+            orderId,
+            orderDate,
+            submittedAtIso,
+            userName: user.fullName,
+            userMobile: user.mobile,
+            userEmail: user.email || '',
+            organization: user.organization || '',
+            totalLots: savedLots.length,
+            status: 'Submitted',
+          },
+          lots: savedLots,
+          settings: freshSettings,
+        }),
+      ]);
 
-  // Fire webhook and Google Sheets sync in parallel without blocking order confirmation indefinitely
-  const [whResult, sheetsResult] = await Promise.all([
-    dispatchWebhookEvent({ eventType: 'order.created', orderId, payload: webhookPayload }),
-    syncOrderToGoogleSheets({
-      order: {
+      try {
+        await updateDoc(doc(db, 'orders', orderId), {
+          webhookStatus: whResult.status,
+          sheetsSyncStatus: sheetsResult.status,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Best-effort status badge update
+      }
+
+      onSyncComplete?.({
         orderId,
-        orderDate,
-        submittedAtIso,
-        userName: user.fullName,
-        userMobile: user.mobile,
-        userEmail: user.email || '',
-        organization: user.organization || '',
-        totalLots: savedLots.length,
-        status: 'Submitted',
-      },
-      lots: savedLots,
-      settings: freshSettings,
-    }),
-  ]);
-
-  try {
-    await updateDoc(doc(db, 'orders', orderId), {
-      webhookStatus: whResult.status,
-      sheetsSyncStatus: sheetsResult.status,
-      updatedAt: serverTimestamp(),
-    });
-  } catch {
-    // Best-effort status badge update
-  }
+        webhookStatus: whResult.status,
+        sheetsSyncStatus: sheetsResult.status,
+        sheetsSyncMessage: sheetsResult.message,
+      });
+    } catch {
+      // Never throw unhandled rejections from background sync
+    }
+  })();
 
   return {
     orderId,
     eventId,
     lots: savedLots,
-    webhookStatus: whResult.status,
-    sheetsSyncStatus: sheetsResult.status,
-    sheetsSyncMessage: sheetsResult.message,
+    webhookStatus: 'Pending',
+    sheetsSyncStatus: 'Pending',
     submittedAtIso,
   };
 }
@@ -1041,8 +1087,9 @@ export async function updateOrderWithLots(params: {
   updatedLots: LotDraft[];
   changes: FieldChange[];
   settings: SystemSettingsRecord;
-}): Promise<{ webhookStatus: 'Delivered' | 'Failed' | 'Disabled'; sheetsSyncStatus: 'Synced' | 'Failed' | 'Not Configured' }> {
-  const { user, order, originalLots, updatedLots, changes, settings } = params;
+  onSyncComplete?: () => void;
+}): Promise<{ webhookStatus: 'Pending' | 'Delivered' | 'Failed' | 'Disabled'; sheetsSyncStatus: 'Pending' | 'Synced' | 'Failed' | 'Not Configured' }> {
+  const { user, order, originalLots, updatedLots, changes, settings, onSyncComplete } = params;
 
   const isAdminUser = user.role === 'Admin';
   if (!isAdminUser) {
@@ -1204,39 +1251,47 @@ export async function updateOrderWithLots(params: {
     changes,
   };
 
-  const freshSettings = await resolveFreshSettings(settings);
+  // Run webhook and Google Sheets sync in the background so saving edits is instant
+  void (async () => {
+    try {
+      const freshSettings = await resolveFreshSettings(settings);
+      const [whResult, sheetsResult] = await Promise.all([
+        dispatchWebhookEvent({ eventType: 'order.updated', orderId: order.orderId, payload: webhookPayload }),
+        syncOrderToGoogleSheets({
+          order: {
+            orderId: order.orderId,
+            orderDate: order.orderDate,
+            submittedAtIso: order.submittedAtIso || updatedIso,
+            userName: order.userName,
+            userMobile: order.userMobile,
+            userEmail: order.userEmail || '',
+            organization: order.organization || '',
+            totalLots: finalLots.length,
+            status: order.status,
+            updateStatus: 'Updated',
+          },
+          lots: finalLots,
+          settings: freshSettings,
+        }),
+      ]);
 
-  const [whResult, sheetsResult] = await Promise.all([
-    dispatchWebhookEvent({ eventType: 'order.updated', orderId: order.orderId, payload: webhookPayload }),
-    syncOrderToGoogleSheets({
-      order: {
-        orderId: order.orderId,
-        orderDate: order.orderDate,
-        submittedAtIso: order.submittedAtIso || updatedIso,
-        userName: order.userName,
-        userMobile: order.userMobile,
-        userEmail: order.userEmail || '',
-        organization: order.organization || '',
-        totalLots: finalLots.length,
-        status: order.status,
-        updateStatus: 'Updated',
-      },
-      lots: finalLots,
-      settings: freshSettings,
-    }),
-  ]);
+      try {
+        await updateDoc(doc(db, 'orders', order.orderId), {
+          webhookStatus: whResult.status,
+          sheetsSyncStatus: sheetsResult.status,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Non-blocking
+      }
 
-  try {
-    await updateDoc(doc(db, 'orders', order.orderId), {
-      webhookStatus: whResult.status,
-      sheetsSyncStatus: sheetsResult.status,
-      updatedAt: serverTimestamp(),
-    });
-  } catch {
-    // Non-blocking
-  }
+      onSyncComplete?.();
+    } catch {
+      // Never throw unhandled rejections from background sync
+    }
+  })();
 
-  return { webhookStatus: whResult.status, sheetsSyncStatus: sheetsResult.status };
+  return { webhookStatus: 'Pending', sheetsSyncStatus: 'Pending' };
 }
 
 export async function cancelOrderWithLots(params: {
@@ -1245,8 +1300,9 @@ export async function cancelOrderWithLots(params: {
   lots: OrderLotRecord[];
   reason: string;
   settings: SystemSettingsRecord;
-}): Promise<{ webhookStatus: 'Delivered' | 'Failed' | 'Disabled'; sheetsSyncStatus: 'Synced' | 'Failed' | 'Not Configured' }> {
-  const { user, order, lots, reason, settings } = params;
+  onSyncComplete?: () => void;
+}): Promise<{ webhookStatus: 'Pending' | 'Delivered' | 'Failed' | 'Disabled'; sheetsSyncStatus: 'Pending' | 'Synced' | 'Failed' | 'Not Configured' }> {
+  const { user, order, lots, reason, settings, onSyncComplete } = params;
   const isAdminUser = user.role === 'Admin';
 
   if (!isAdminUser) {
@@ -1327,49 +1383,57 @@ export async function cancelOrderWithLots(params: {
     })),
   };
 
-  const freshSettings = await resolveFreshSettings(settings);
+  // Run webhook and Google Sheets sync in the background so cancelling is instant
+  void (async () => {
+    try {
+      const freshSettings = await resolveFreshSettings(settings);
+      const [whResult, sheetsResult] = await Promise.all([
+        dispatchWebhookEvent({ eventType: 'order.cancelled', orderId: order.orderId, payload: webhookPayload }),
+        syncOrderToGoogleSheets({
+          order: {
+            orderId: order.orderId,
+            orderDate: order.orderDate,
+            submittedAtIso: order.submittedAtIso || cancelledIso,
+            userName: order.userName,
+            userMobile: order.userMobile,
+            userEmail: order.userEmail || '',
+            organization: order.organization || '',
+            totalLots: lots.length,
+            status: 'Cancelled',
+            cancelReason: reason,
+          },
+          lots: lots.map((l, idx) => ({
+            lotId: l.lotId,
+            lotNumber: l.lotNumber || idx + 1,
+            hospitalName: l.hospitalName || '',
+            productName: l.productName,
+            quantity: l.quantity,
+            unit: l.unit,
+            calibrationTime: l.calibrationTime || '',
+            status: 'Cancelled',
+            remarks: l.remarks || '',
+          })),
+          settings: freshSettings,
+        }),
+      ]);
 
-  const [whResult, sheetsResult] = await Promise.all([
-    dispatchWebhookEvent({ eventType: 'order.cancelled', orderId: order.orderId, payload: webhookPayload }),
-    syncOrderToGoogleSheets({
-      order: {
-        orderId: order.orderId,
-        orderDate: order.orderDate,
-        submittedAtIso: order.submittedAtIso || cancelledIso,
-        userName: order.userName,
-        userMobile: order.userMobile,
-        userEmail: order.userEmail || '',
-        organization: order.organization || '',
-        totalLots: lots.length,
-        status: 'Cancelled',
-        cancelReason: reason,
-      },
-      lots: lots.map((l, idx) => ({
-        lotId: l.lotId,
-        lotNumber: l.lotNumber || idx + 1,
-        hospitalName: l.hospitalName || '',
-        productName: l.productName,
-        quantity: l.quantity,
-        unit: l.unit,
-        calibrationTime: l.calibrationTime || '',
-        status: 'Cancelled',
-        remarks: l.remarks || '',
-      })),
-      settings: freshSettings,
-    }),
-  ]);
+      try {
+        await updateDoc(doc(db, 'orders', order.orderId), {
+          webhookStatus: whResult.status,
+          sheetsSyncStatus: sheetsResult.status,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Non-blocking
+      }
 
-  try {
-    await updateDoc(doc(db, 'orders', order.orderId), {
-      webhookStatus: whResult.status,
-      sheetsSyncStatus: sheetsResult.status,
-      updatedAt: serverTimestamp(),
-    });
-  } catch {
-    // Non-blocking
-  }
+      onSyncComplete?.();
+    } catch {
+      // Never throw unhandled rejections from background sync
+    }
+  })();
 
-  return { webhookStatus: whResult.status, sheetsSyncStatus: sheetsResult.status };
+  return { webhookStatus: 'Pending', sheetsSyncStatus: 'Pending' };
 }
 
 export async function retryOrderSheetsSync(params: {

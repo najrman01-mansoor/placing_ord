@@ -94,6 +94,12 @@ export function generateOrderId(orderDateYmd: string): string {
   return `SHJ-${compact}-${rand}${tail}`;
 }
 
+export function formatSequentialOrderId(orderDateYmd: string, sequence: number): string {
+  const compact = orderDateYmd.replace(/-/g, '');
+  const padded = String(Math.max(1, Math.floor(sequence))).padStart(7, '0');
+  return `SHJ-${compact}-${padded}`;
+}
+
 export function generateLotId(orderId: string, lotNumber: number): string {
   return `LOT-${orderId.replace('SHJ-', '')}-${String(lotNumber).padStart(2, '0')}`;
 }

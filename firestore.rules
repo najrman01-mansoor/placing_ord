@@ -335,6 +335,14 @@ service cloud.firestore {
         && isValidId(data.userId);
     }
 
+    function isValidOrderCounter(data) {
+      return data.keys().hasAll(['lastNumber', 'updatedAt'])
+        && data.keys().hasOnly(['lastNumber', 'updatedAt'])
+        && data.lastNumber is int
+        && data.lastNumber >= 0
+        && data.lastNumber <= 9999999;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Rules
     // -------------------------------------------------------------------------
@@ -548,6 +556,19 @@ service cloud.firestore {
         && incoming().userId == request.auth.uid
         && incoming().createdAt == request.time;
       allow update, delete: if false;
+    }
+
+    // COUNTERS (Atomic sequential Order ID counter: counters/orders)
+    match /counters/{counterId} {
+      allow get: if isSignedIn() && isValidId(counterId) && counterId == 'orders' && (isApprovedUser() || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(counterId) && counterId == 'orders' && isValidOrderCounter(incoming())
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (isApprovedUser() && incoming().lastNumber == 1));
+      allow update: if isValidId(counterId) && counterId == 'orders' && isValidOrderCounter(incoming())
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (isApprovedUser() && incoming().lastNumber == existing().lastNumber + 1));
+      allow delete: if isAdmin() && isValidId(counterId);
     }
   }
 }

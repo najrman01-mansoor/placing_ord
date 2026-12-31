@@ -254,6 +254,16 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["orderId", "userId", "createdAt"]
+    },
+    "OrderCounter": {
+      "title": "OrderCounter",
+      "description": "Atomic sequential counter for generating SHJ-YYYYMMDD-0000001 order IDs.",
+      "type": "object",
+      "properties": {
+        "lastNumber": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lastNumber", "updatedAt"]
     }
   },
   "firestore": {
@@ -269,6 +279,7 @@
     "/systemSettings/{settingId}": { "schema": { "$ref": "#/entities/SystemSettings" }, "description": "Global cutoff times, lot limits, and Sheets configuration." },
     "/unauthorizedAttempts/{attemptId}": { "schema": { "$ref": "#/entities/UnauthorizedAttempt" }, "description": "Unauthorized access attempt records." },
     "/adminAuditLogs/{logId}": { "schema": { "$ref": "#/entities/AdminAuditLog" }, "description": "Admin and system audit logs." },
-    "/idempotencyKeys/{key}": { "schema": { "$ref": "#/entities/IdempotencyKey" }, "description": "Order submission deduplication keys." }
+    "/idempotencyKeys/{key}": { "schema": { "$ref": "#/entities/IdempotencyKey" }, "description": "Order submission deduplication keys." },
+    "/counters/{counterId}": { "schema": { "$ref": "#/entities/OrderCounter" }, "description": "Atomic sequential counter for Order IDs." }
   }
 }

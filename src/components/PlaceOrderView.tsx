@@ -256,6 +256,18 @@ export function PlaceOrderView({
         lots,
         idempotencyKey,
         settings,
+        onSyncComplete: (sync) => {
+          setReceipt((prev) =>
+            prev && prev.orderId === sync.orderId
+              ? {
+                  ...prev,
+                  webhookStatus: sync.webhookStatus,
+                  sheetsSyncStatus: sync.sheetsSyncStatus,
+                  sheetsSyncMessage: sync.sheetsSyncMessage,
+                }
+              : prev
+          );
+        },
       });
       setReceipt(result);
       setShowConfirmModal(false);
@@ -299,7 +311,10 @@ export function PlaceOrderView({
                   Order Date: <strong className="font-mono text-[#202124]">{formatDateDMY(orderDate)}</strong>
                 </span>
                 <span className="text-[#5F6368]">
-                  Webhook: <strong className="text-[#202124]">{receipt.webhookStatus}</strong>
+                  Webhook:{' '}
+                  <strong className={receipt.webhookStatus === 'Pending' ? 'text-amber-700' : 'text-[#202124]'}>
+                    {receipt.webhookStatus === 'Pending' ? 'Syncing...' : receipt.webhookStatus}
+                  </strong>
                 </span>
                 <span className="text-[#5F6368]">
                   Google Sheets:{' '}
@@ -309,10 +324,12 @@ export function PlaceOrderView({
                         ? 'text-emerald-700'
                         : receipt.sheetsSyncStatus === 'Failed'
                           ? 'text-red-700'
-                          : 'text-[#202124]'
+                          : receipt.sheetsSyncStatus === 'Pending'
+                            ? 'text-amber-700'
+                            : 'text-[#202124]'
                     }
                   >
-                    {receipt.sheetsSyncStatus}
+                    {receipt.sheetsSyncStatus === 'Pending' ? 'Syncing...' : receipt.sheetsSyncStatus}
                   </strong>
                 </span>
               </div>
