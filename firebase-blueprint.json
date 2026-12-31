@@ -293,6 +293,56 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["productName", "date", "day", "active", "createdAt", "updatedAt"]
+    },
+    "Campaign": {
+      "title": "Campaign",
+      "description": "Promotional or informational announcement shown at the top of the client portal.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 600 },
+        "category": { "type": "string", "enum": ["Launch", "Special Production", "Announcement", "Service Update"] },
+        "tone": { "type": "string", "enum": ["red", "amber", "blue", "green"] },
+        "linkLabel": { "type": "string", "maxLength": 40 },
+        "linkUrl": { "type": "string", "maxLength": 500 },
+        "documentId": { "type": "string", "maxLength": 128 },
+        "startDate": { "type": "string", "maxLength": 10 },
+        "endDate": { "type": "string", "maxLength": 10 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "category", "tone", "active", "createdAt", "updatedAt"]
+    },
+    "ClientDocument": {
+      "title": "ClientDocument",
+      "description": "Downloadable user manual or reference document metadata visible at the top of the client portal.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 240 },
+        "storageType": { "type": "string", "enum": ["upload", "link"] },
+        "fileName": { "type": "string", "maxLength": 180 },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "fileSize": { "type": "number" },
+        "chunkCount": { "type": "number" },
+        "externalUrl": { "type": "string", "maxLength": 500 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "storageType", "active", "createdAt", "updatedAt"]
+    },
+    "DocumentChunk": {
+      "title": "DocumentChunk",
+      "description": "Ordered base64 chunk for an uploaded client document.",
+      "type": "object",
+      "properties": {
+        "index": { "type": "number" },
+        "data": { "type": "string", "maxLength": 450000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["index", "data", "createdAt"]
     }
   },
   "firestore": {
@@ -311,6 +361,9 @@
     "/idempotencyKeys/{key}": { "schema": { "$ref": "#/entities/IdempotencyKey" }, "description": "Order submission deduplication keys." },
     "/counters/{counterId}": { "schema": { "$ref": "#/entities/OrderCounter" }, "description": "Atomic sequential counter for Order IDs." },
     "/holidays/{holidayId}": { "schema": { "$ref": "#/entities/Holiday" }, "description": "Company holiday list displayed to clients." },
-    "/nonFdgProduction/{entryId}": { "schema": { "$ref": "#/entities/NonFdgProduction" }, "description": "Non-FDG product production dates displayed to clients." }
+    "/nonFdgProduction/{entryId}": { "schema": { "$ref": "#/entities/NonFdgProduction" }, "description": "Non-FDG product production dates displayed to clients." },
+    "/campaigns/{campaignId}": { "schema": { "$ref": "#/entities/Campaign" }, "description": "Top-screen announcements and campaigns for clients." },
+    "/clientDocuments/{docId}": { "schema": { "$ref": "#/entities/ClientDocument" }, "description": "Downloadable user manuals and client documents." },
+    "/clientDocuments/{docId}/chunks/{chunkId}": { "schema": { "$ref": "#/entities/DocumentChunk" }, "description": "Chunked binary content for uploaded client documents." }
   }
 }

@@ -105,6 +105,40 @@ export interface NonFdgProductionRecord {
   updatedAt?: Timestamp;
 }
 
+export type CampaignCategory = 'Launch' | 'Special Production' | 'Announcement' | 'Service Update';
+export type CampaignTone = 'red' | 'amber' | 'blue' | 'green';
+
+export interface CampaignRecord {
+  id: string;
+  title: string;
+  message: string;
+  category: CampaignCategory;
+  tone: CampaignTone;
+  linkLabel?: string;
+  linkUrl?: string;
+  documentId?: string;
+  startDate?: string; // YYYY-MM-DD or ''
+  endDate?: string; // YYYY-MM-DD or ''
+  active: boolean;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface ClientDocumentRecord {
+  id: string;
+  title: string;
+  description?: string;
+  storageType: 'upload' | 'link';
+  fileName?: string;
+  mimeType?: string;
+  fileSize?: number;
+  chunkCount?: number;
+  externalUrl?: string;
+  active: boolean;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
 export interface OrderRecord {
   id: string;
   orderId: string;

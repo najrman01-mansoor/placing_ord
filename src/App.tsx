@@ -4,6 +4,8 @@ import { collection, doc, getDoc, getDocs, setDoc, serverTimestamp } from 'fireb
 import { auth, db, googleProvider, BOOTSTRAPPED_ADMIN_EMAIL } from './lib/firebase';
 import {
   DEFAULT_SYSTEM_SETTINGS,
+  type CampaignRecord,
+  type ClientDocumentRecord,
   type HolidayRecord,
   type HospitalRecord,
   type NavTab,
@@ -43,18 +45,22 @@ function ShreejiApp() {
   const [units, setUnits] = useState<UnitRecord[]>([]);
   const [holidays, setHolidays] = useState<HolidayRecord[]>([]);
   const [nonFdgEntries, setNonFdgEntries] = useState<NonFdgProductionRecord[]>([]);
+  const [campaigns, setCampaigns] = useState<CampaignRecord[]>([]);
+  const [clientDocs, setClientDocs] = useState<ClientDocumentRecord[]>([]);
   const [settings, setSettings] = useState<SystemSettingsRecord>(DEFAULT_SYSTEM_SETTINGS);
   const [serverStatus, setServerStatus] = useState<ServerConfigStatus | null>(null);
 
   const loadMasterData = useCallback(async () => {
     try {
-      const [hSnap, pSnap, uSnap, sSnap, holSnap, nfpSnap] = await Promise.all([
+      const [hSnap, pSnap, uSnap, sSnap, holSnap, nfpSnap, cmpSnap, docSnap] = await Promise.all([
         getDocs(collection(db, 'hospitals')),
         getDocs(collection(db, 'products')),
         getDocs(collection(db, 'units')),
         getDoc(doc(db, 'systemSettings', 'global')),
         getDocs(collection(db, 'holidays')).catch(() => null),
         getDocs(collection(db, 'nonFdgProduction')).catch(() => null),
+        getDocs(collection(db, 'campaigns')).catch(() => null),
+        getDocs(collection(db, 'clientDocuments')).catch(() => null),
       ]);
       setHospitals(hSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<HospitalRecord, 'id'>) })));
       setProducts(
@@ -79,6 +85,16 @@ function ShreejiApp() {
           nfpSnap.docs
             .map((d) => ({ id: d.id, ...(d.data() as Omit<NonFdgProductionRecord, 'id'>) }))
             .sort((a, b) => a.date.localeCompare(b.date))
+        );
+      }
+      if (cmpSnap) {
+        setCampaigns(
+          cmpSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CampaignRecord, 'id'>) }))
+        );
+      }
+      if (docSnap) {
+        setClientDocs(
+          docSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ClientDocumentRecord, 'id'>) }))
         );
       }
       if (sSnap.exists()) {
@@ -232,6 +248,8 @@ function ShreejiApp() {
       }}
       onSignOut={() => void handleSignOut()}
       serverTimeLabel={serverTimeLabel}
+      campaigns={campaigns}
+      documents={clientDocs}
     >
       {activeTab === 'dashboard' && (
         <DashboardView
@@ -292,6 +310,8 @@ function ShreejiApp() {
           units={units}
           holidays={holidays}
           nonFdgEntries={nonFdgEntries}
+          campaigns={campaigns}
+          documents={clientDocs}
           settings={settings}
           serverStatus={serverStatus}
           onMastersChanged={loadMasterData}

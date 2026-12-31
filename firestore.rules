@@ -364,6 +364,48 @@ service cloud.firestore {
         && data.active is bool;
     }
 
+    function isValidCampaign(data) {
+      return data.keys().hasAll(['title', 'message', 'category', 'tone', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'title', 'message', 'category', 'tone', 'linkLabel', 'linkUrl',
+          'documentId', 'startDate', 'endDate', 'active', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.title, 2, 120)
+        && isValidString(data.message, 2, 600)
+        && data.category in ['Launch', 'Special Production', 'Announcement', 'Service Update']
+        && data.tone in ['red', 'amber', 'blue', 'green']
+        && isOptionalString(data, 'linkLabel', 40)
+        && (!('linkUrl' in data) || (data.linkUrl is string && data.linkUrl.size() <= 500 && (data.linkUrl == '' || data.linkUrl.matches('^https?://.*'))))
+        && isOptionalString(data, 'documentId', 128)
+        && (!('startDate' in data) || (data.startDate is string && (data.startDate == '' || data.startDate.matches('^\\d{4}-\\d{2}-\\d{2}$'))))
+        && (!('endDate' in data) || (data.endDate is string && (data.endDate == '' || data.endDate.matches('^\\d{4}-\\d{2}-\\d{2}$'))))
+        && data.active is bool;
+    }
+
+    function isValidClientDocument(data) {
+      return data.keys().hasAll(['title', 'storageType', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'title', 'description', 'storageType', 'fileName', 'mimeType',
+          'fileSize', 'chunkCount', 'externalUrl', 'active', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.title, 2, 120)
+        && isOptionalString(data, 'description', 240)
+        && data.storageType in ['upload', 'link']
+        && isOptionalString(data, 'fileName', 180)
+        && isOptionalString(data, 'mimeType', 120)
+        && (!('fileSize' in data) || (data.fileSize is number && data.fileSize >= 0 && data.fileSize <= 5242880))
+        && (!('chunkCount' in data) || (data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 20))
+        && (!('externalUrl' in data) || (data.externalUrl is string && data.externalUrl.size() <= 500 && (data.externalUrl == '' || data.externalUrl.matches('^https?://.*'))))
+        && data.active is bool;
+    }
+
+    function isValidDocumentChunk(data) {
+      return data.keys().hasAll(['index', 'data', 'createdAt'])
+        && data.keys().hasOnly(['index', 'data', 'createdAt'])
+        && data.index is int && data.index >= 0 && data.index <= 20
+        && isValidString(data.data, 1, 450000);
+    }
+
     // -------------------------------------------------------------------------
     // Collection Rules
     // -------------------------------------------------------------------------
@@ -606,6 +648,36 @@ service cloud.firestore {
       allow list: if isSignedIn() && (isApprovedUser() || isAdmin());
       allow create, update: if isAdmin() && isValidId(entryId) && isValidNonFdgProduction(incoming());
       allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    // CAMPAIGNS (Top-screen announcements/launches shown to approved clients, managed by Admin)
+    match /campaigns/{campaignId} {
+      allow get: if isSignedIn() && isValidId(campaignId) && (isApprovedUser() || isAdmin());
+      allow list: if isSignedIn() && (isApprovedUser() || isAdmin());
+      allow create, update: if isAdmin() && isValidId(campaignId) && isValidCampaign(incoming());
+      allow delete: if isAdmin() && isValidId(campaignId);
+    }
+
+    // CLIENT DOCUMENTS (User manuals & guides downloadable by approved clients, managed by Admin)
+    match /clientDocuments/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && (isApprovedUser() || isAdmin());
+      allow list: if isSignedIn() && (isApprovedUser() || isAdmin());
+      allow create, update: if isAdmin() && isValidId(docId) && isValidClientDocument(incoming());
+      allow delete: if isAdmin() && isValidId(docId);
+
+      match /chunks/{chunkId} {
+        allow get: if isSignedIn() && isValidId(docId) && isValidId(chunkId)
+          && (isApprovedUser() || isAdmin())
+          && exists(/databases/$(database)/documents/clientDocuments/$(docId));
+        allow list: if isSignedIn() && isValidId(docId)
+          && (isApprovedUser() || isAdmin())
+          && exists(/databases/$(database)/documents/clientDocuments/$(docId));
+        allow create: if isAdmin() && isValidId(docId) && isValidId(chunkId)
+          && isValidDocumentChunk(incoming())
+          && existsAfter(/databases/$(database)/documents/clientDocuments/$(docId));
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(docId) && isValidId(chunkId);
+      }
     }
   }
 }

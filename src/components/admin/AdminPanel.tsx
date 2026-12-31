@@ -4,6 +4,8 @@ import { RefreshCw } from 'lucide-react';
 import { db } from '../../lib/firebase';
 import type {
   AdminAuditLogRecord,
+  CampaignRecord,
+  ClientDocumentRecord,
   HolidayRecord,
   HospitalRecord,
   NonFdgProductionRecord,
@@ -22,10 +24,11 @@ import { AdminUsersTab } from './AdminUsersTab';
 import { AdminMastersTab } from './AdminMastersTab';
 import { AdminHolidaysTab } from './AdminHolidaysTab';
 import { AdminNonFdgTab } from './AdminNonFdgTab';
+import { AdminCampaignsTab } from './AdminCampaignsTab';
 import { AdminIntegrationsTab } from './AdminIntegrationsTab';
 import { OrderHistoryView } from '../OrderHistoryView';
 
-type AdminSubTab = 'overview' | 'orders' | 'users' | 'hospitals' | 'products' | 'non-fdg-production' | 'holidays' | 'settings' | 'webhooks' | 'logs';
+type AdminSubTab = 'overview' | 'orders' | 'users' | 'hospitals' | 'products' | 'non-fdg-production' | 'holidays' | 'campaigns' | 'settings' | 'webhooks' | 'logs';
 
 interface AdminPanelProps {
   admin: UserProfile;
@@ -34,6 +37,8 @@ interface AdminPanelProps {
   units: UnitRecord[];
   holidays: HolidayRecord[];
   nonFdgEntries: NonFdgProductionRecord[];
+  campaigns: CampaignRecord[];
+  documents: ClientDocumentRecord[];
   settings: SystemSettingsRecord;
   serverStatus: ServerConfigStatus | null;
   onMastersChanged: () => Promise<void>;
@@ -46,6 +51,8 @@ export function AdminPanel({
   units,
   holidays,
   nonFdgEntries,
+  campaigns,
+  documents,
   settings,
   serverStatus,
   onMastersChanged,
@@ -107,6 +114,7 @@ export function AdminPanel({
     ['products', 'Products & Units'],
     ['non-fdg-production', 'Non-FDG Production Date'],
     ['holidays', 'Holidays'],
+    ['campaigns', 'Campaigns & Docs'],
     ['settings', 'Cutoffs & Sheets'],
     ['webhooks', 'n8n Webhooks'],
     ['logs', 'Security & Logs'],
@@ -208,6 +216,8 @@ export function AdminPanel({
         <AdminNonFdgTab admin={admin} entries={nonFdgEntries} products={products} timezone={settings.timezone} onRefresh={refreshEverything} />
       ) : subTab === 'holidays' ? (
         <AdminHolidaysTab admin={admin} holidays={holidays} timezone={settings.timezone} onRefresh={refreshEverything} />
+      ) : subTab === 'campaigns' ? (
+        <AdminCampaignsTab admin={admin} campaigns={campaigns} documents={documents} onRefresh={refreshEverything} />
       ) : subTab === 'settings' ? (
         <AdminIntegrationsTab mode="settings" admin={admin} settings={settings} webhooks={webhooks} webhookLogs={webhookLogs} users={users} hospitals={hospitals} serverStatus={serverStatus} onRefresh={refreshEverything} />
       ) : subTab === 'webhooks' ? (

@@ -12,7 +12,7 @@ import {
   ShieldCheck,
   ShieldAlert,
 } from 'lucide-react';
-import type { NavTab, UserProfile } from '../lib/types';
+import type { CampaignRecord, ClientDocumentRecord, NavTab, UserProfile } from '../lib/types';
 import {
   evaluateClientValidity,
   formatDateDMY,
@@ -20,6 +20,7 @@ import {
   getZonedCurrentMinutes,
   getZonedTodayYmd,
 } from '../lib/utils';
+import { CampaignTopBar } from './CampaignTopBar';
 
 interface AppShellProps {
   user: UserProfile;
@@ -28,6 +29,8 @@ interface AppShellProps {
   onSelectTab: (tab: NavTab) => void;
   onSignOut: () => void;
   serverTimeLabel: string;
+  campaigns?: CampaignRecord[];
+  documents?: ClientDocumentRecord[];
   children: React.ReactNode;
 }
 
@@ -47,6 +50,8 @@ export function AppShell({
   onSelectTab,
   onSignOut,
   serverTimeLabel,
+  campaigns = [],
+  documents = [],
   children,
 }: AppShellProps) {
   const isAdmin = user.role === 'Admin';
@@ -217,6 +222,9 @@ export function AppShell({
 
         {/* Scrollable Viewport */}
         <main className="flex-1 px-4 py-5 lg:px-8 lg:py-7 pb-24 lg:pb-10 max-w-7xl w-full mx-auto">
+          {activeTab !== 'admin' && (
+            <CampaignTopBar campaigns={campaigns} documents={documents} timezone={timezone} />
+          )}
           {children}
         </main>
       </div>
