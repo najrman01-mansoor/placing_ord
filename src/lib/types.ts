@@ -84,6 +84,27 @@ export interface UnitRecord {
   updatedAt?: Timestamp;
 }
 
+export interface HolidayRecord {
+  id: string;
+  date: string; // YYYY-MM-DD
+  day: string; // e.g. Monday, Friday
+  description: string;
+  active: boolean;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface NonFdgProductionRecord {
+  id: string;
+  productName: string; // e.g. PSMA, DOPA, DOTANOC
+  date: string; // YYYY-MM-DD
+  day: string; // e.g. Tuesday
+  notes?: string;
+  active: boolean;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
 export interface OrderRecord {
   id: string;
   orderId: string;
@@ -258,7 +279,7 @@ export interface ServerConfigStatus {
   };
 }
 
-export type NavTab = 'dashboard' | 'place-order' | 'history' | 'profile' | 'admin';
+export type NavTab = 'dashboard' | 'place-order' | 'history' | 'non-fdg-production' | 'holidays' | 'profile' | 'admin';
 
 export const DEFAULT_SYSTEM_SETTINGS: SystemSettingsRecord = {
   placementCutoff: '22:00',

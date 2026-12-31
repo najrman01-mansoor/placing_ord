@@ -104,6 +104,22 @@ export function generateLotId(orderId: string, lotNumber: number): string {
   return `LOT-${orderId.replace('SHJ-', '')}-${String(lotNumber).padStart(2, '0')}`;
 }
 
+export function getWeekdayName(ymd: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return '';
+  const [y, m, d] = ymd.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+}
+
+export function diffDaysYmd(fromYmd: string, toYmd: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromYmd) || !/^\d{4}-\d{2}-\d{2}$/.test(toYmd)) return 0;
+  const [y1, m1, d1] = fromYmd.split('-').map(Number);
+  const [y2, m2, d2] = toYmd.split('-').map(Number);
+  const t1 = Date.UTC(y1, m1 - 1, d1);
+  const t2 = Date.UTC(y2, m2 - 1, d2);
+  return Math.round((t2 - t1) / 86400000);
+}
+
 export function generateEventId(): string {
   const rand = Math.random().toString(36).slice(2, 8).toUpperCase();
   return `EVT-${Date.now()}-${rand}`;

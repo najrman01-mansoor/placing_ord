@@ -4,7 +4,9 @@ import { RefreshCw } from 'lucide-react';
 import { db } from '../../lib/firebase';
 import type {
   AdminAuditLogRecord,
+  HolidayRecord,
   HospitalRecord,
+  NonFdgProductionRecord,
   OrderRecord,
   ProductRecord,
   ServerConfigStatus,
@@ -18,16 +20,20 @@ import type {
 import { formatTimestampIST, getZonedTodayYmd } from '../../lib/utils';
 import { AdminUsersTab } from './AdminUsersTab';
 import { AdminMastersTab } from './AdminMastersTab';
+import { AdminHolidaysTab } from './AdminHolidaysTab';
+import { AdminNonFdgTab } from './AdminNonFdgTab';
 import { AdminIntegrationsTab } from './AdminIntegrationsTab';
 import { OrderHistoryView } from '../OrderHistoryView';
 
-type AdminSubTab = 'overview' | 'orders' | 'users' | 'hospitals' | 'products' | 'settings' | 'webhooks' | 'logs';
+type AdminSubTab = 'overview' | 'orders' | 'users' | 'hospitals' | 'products' | 'non-fdg-production' | 'holidays' | 'settings' | 'webhooks' | 'logs';
 
 interface AdminPanelProps {
   admin: UserProfile;
   hospitals: HospitalRecord[];
   products: ProductRecord[];
   units: UnitRecord[];
+  holidays: HolidayRecord[];
+  nonFdgEntries: NonFdgProductionRecord[];
   settings: SystemSettingsRecord;
   serverStatus: ServerConfigStatus | null;
   onMastersChanged: () => Promise<void>;
@@ -38,6 +44,8 @@ export function AdminPanel({
   hospitals,
   products,
   units,
+  holidays,
+  nonFdgEntries,
   settings,
   serverStatus,
   onMastersChanged,
@@ -97,6 +105,8 @@ export function AdminPanel({
     ['users', 'Users'],
     ['hospitals', 'Hospitals'],
     ['products', 'Products & Units'],
+    ['non-fdg-production', 'Non-FDG Production Date'],
+    ['holidays', 'Holidays'],
     ['settings', 'Cutoffs & Sheets'],
     ['webhooks', 'n8n Webhooks'],
     ['logs', 'Security & Logs'],
@@ -194,6 +204,10 @@ export function AdminPanel({
         <AdminMastersTab mode="hospitals" admin={admin} hospitals={hospitals} products={products} units={units} onRefresh={refreshEverything} />
       ) : subTab === 'products' ? (
         <AdminMastersTab mode="products" admin={admin} hospitals={hospitals} products={products} units={units} onRefresh={refreshEverything} />
+      ) : subTab === 'non-fdg-production' ? (
+        <AdminNonFdgTab admin={admin} entries={nonFdgEntries} products={products} timezone={settings.timezone} onRefresh={refreshEverything} />
+      ) : subTab === 'holidays' ? (
+        <AdminHolidaysTab admin={admin} holidays={holidays} timezone={settings.timezone} onRefresh={refreshEverything} />
       ) : subTab === 'settings' ? (
         <AdminIntegrationsTab mode="settings" admin={admin} settings={settings} webhooks={webhooks} webhookLogs={webhookLogs} users={users} hospitals={hospitals} serverStatus={serverStatus} onRefresh={refreshEverything} />
       ) : subTab === 'webhooks' ? (

@@ -4,8 +4,10 @@ import { collection, doc, getDoc, getDocs, setDoc, serverTimestamp } from 'fireb
 import { auth, db, googleProvider, BOOTSTRAPPED_ADMIN_EMAIL } from './lib/firebase';
 import {
   DEFAULT_SYSTEM_SETTINGS,
+  type HolidayRecord,
   type HospitalRecord,
   type NavTab,
+  type NonFdgProductionRecord,
   type ProductRecord,
   type ServerConfigStatus,
   type SystemSettingsRecord,
@@ -20,6 +22,8 @@ import { AppShell } from './components/AppShell';
 import { DashboardView } from './components/DashboardView';
 import { PlaceOrderView } from './components/PlaceOrderView';
 import { OrderHistoryView } from './components/OrderHistoryView';
+import { NonFdgProductionView } from './components/NonFdgProductionView';
+import { HolidaysView } from './components/HolidaysView';
 import { ProfileView } from './components/ProfileView';
 import { AdminPanel } from './components/admin/AdminPanel';
 
@@ -37,16 +41,20 @@ function ShreejiApp() {
   const [hospitals, setHospitals] = useState<HospitalRecord[]>([]);
   const [products, setProducts] = useState<ProductRecord[]>([]);
   const [units, setUnits] = useState<UnitRecord[]>([]);
+  const [holidays, setHolidays] = useState<HolidayRecord[]>([]);
+  const [nonFdgEntries, setNonFdgEntries] = useState<NonFdgProductionRecord[]>([]);
   const [settings, setSettings] = useState<SystemSettingsRecord>(DEFAULT_SYSTEM_SETTINGS);
   const [serverStatus, setServerStatus] = useState<ServerConfigStatus | null>(null);
 
   const loadMasterData = useCallback(async () => {
     try {
-      const [hSnap, pSnap, uSnap, sSnap] = await Promise.all([
+      const [hSnap, pSnap, uSnap, sSnap, holSnap, nfpSnap] = await Promise.all([
         getDocs(collection(db, 'hospitals')),
         getDocs(collection(db, 'products')),
         getDocs(collection(db, 'units')),
         getDoc(doc(db, 'systemSettings', 'global')),
+        getDocs(collection(db, 'holidays')).catch(() => null),
+        getDocs(collection(db, 'nonFdgProduction')).catch(() => null),
       ]);
       setHospitals(hSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<HospitalRecord, 'id'>) })));
       setProducts(
@@ -59,6 +67,20 @@ function ShreejiApp() {
           .map((d) => ({ id: d.id, ...(d.data() as Omit<UnitRecord, 'id'>) }))
           .sort((a, b) => a.displayOrder - b.displayOrder)
       );
+      if (holSnap) {
+        setHolidays(
+          holSnap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<HolidayRecord, 'id'>) }))
+            .sort((a, b) => a.date.localeCompare(b.date))
+        );
+      }
+      if (nfpSnap) {
+        setNonFdgEntries(
+          nfpSnap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<NonFdgProductionRecord, 'id'>) }))
+            .sort((a, b) => a.date.localeCompare(b.date))
+        );
+      }
       if (sSnap.exists()) {
         setSettings({ ...DEFAULT_SYSTEM_SETTINGS, ...(sSnap.data() as Partial<SystemSettingsRecord>) });
       }
@@ -228,6 +250,7 @@ function ShreejiApp() {
           hospitals={hospitals}
           products={products}
           units={units}
+          holidays={holidays}
           settings={settings}
           onOrderSubmitted={() => setRefreshTrigger((n) => n + 1)}
           onGoToHistory={() => setActiveTab('history')}
@@ -245,6 +268,14 @@ function ShreejiApp() {
         />
       )}
 
+      {activeTab === 'non-fdg-production' && (
+        <NonFdgProductionView entries={nonFdgEntries} timezone={settings.timezone} />
+      )}
+
+      {activeTab === 'holidays' && (
+        <HolidaysView holidays={holidays} timezone={settings.timezone} />
+      )}
+
       {activeTab === 'profile' && (
         <ProfileView
           user={profile}
@@ -259,6 +290,8 @@ function ShreejiApp() {
           hospitals={hospitals}
           products={products}
           units={units}
+          holidays={holidays}
+          nonFdgEntries={nonFdgEntries}
           settings={settings}
           serverStatus={serverStatus}
           onMastersChanged={loadMasterData}

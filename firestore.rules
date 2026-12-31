@@ -343,6 +343,27 @@ service cloud.firestore {
         && data.lastNumber <= 9999999;
     }
 
+    function isValidHoliday(data) {
+      return data.keys().hasAll(['date', 'day', 'description', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['date', 'day', 'description', 'active', 'createdAt', 'updatedAt'])
+        && isValidString(data.date, 10, 10)
+        && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && isValidString(data.day, 1, 30)
+        && isValidString(data.description, 2, 300)
+        && data.active is bool;
+    }
+
+    function isValidNonFdgProduction(data) {
+      return data.keys().hasAll(['productName', 'date', 'day', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['productName', 'date', 'day', 'notes', 'active', 'createdAt', 'updatedAt'])
+        && isValidString(data.productName, 2, 100)
+        && isValidString(data.date, 10, 10)
+        && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && isValidString(data.day, 1, 30)
+        && isOptionalString(data, 'notes', 200)
+        && data.active is bool;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Rules
     // -------------------------------------------------------------------------
@@ -569,6 +590,22 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (isAdmin() || (isApprovedUser() && incoming().lastNumber == existing().lastNumber + 1));
       allow delete: if isAdmin() && isValidId(counterId);
+    }
+
+    // HOLIDAYS (Company holiday calendar: readable by approved users, managed by Admin)
+    match /holidays/{holidayId} {
+      allow get: if isSignedIn() && isValidId(holidayId) && (isApprovedUser() || isAdmin());
+      allow list: if isSignedIn() && (isApprovedUser() || isAdmin());
+      allow create, update: if isAdmin() && isValidId(holidayId) && isValidHoliday(incoming());
+      allow delete: if isAdmin() && isValidId(holidayId);
+    }
+
+    // NON-FDG PRODUCTION DATES (Readable by approved users, managed by Admin)
+    match /nonFdgProduction/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId) && (isApprovedUser() || isAdmin());
+      allow list: if isSignedIn() && (isApprovedUser() || isAdmin());
+      allow create, update: if isAdmin() && isValidId(entryId) && isValidNonFdgProduction(incoming());
+      allow delete: if isAdmin() && isValidId(entryId);
     }
   }
 }

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type {
   CutoffCheckResult,
+  HolidayRecord,
   HospitalRecord,
   LotDraft,
   ProductRecord,
@@ -36,6 +37,7 @@ interface PlaceOrderViewProps {
   hospitals: HospitalRecord[];
   products: ProductRecord[];
   units: UnitRecord[];
+  holidays?: HolidayRecord[];
   settings: SystemSettingsRecord;
   onOrderSubmitted: () => void;
   onGoToHistory: () => void;
@@ -46,6 +48,7 @@ export function PlaceOrderView({
   hospitals,
   products,
   units,
+  holidays = [],
   settings,
   onOrderSubmitted,
   onGoToHistory,
@@ -95,6 +98,11 @@ export function PlaceOrderView({
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState<SubmitOrderResult | null>(null);
+
+  const selectedDateHoliday = useMemo(
+    () => holidays.find((h) => h.active && h.date === orderDate) || null,
+    [holidays, orderDate]
+  );
 
   // Sync default product/unit/single hospital when master lists finish loading
   useEffect(() => {
@@ -451,6 +459,19 @@ export function PlaceOrderView({
           <div>
             <div className="font-semibold">Order Window Closed</div>
             <p className="mt-0.5 text-red-800">{cutoff.reason}</p>
+          </div>
+        </div>
+      )}
+
+      {/* Company Holiday Notice for selected order date */}
+      {selectedDateHoliday && (
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-3 text-sm text-amber-900">
+          <Calendar className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
+          <div>
+            <div className="font-semibold">
+              Company Holiday: {formatDateDMY(selectedDateHoliday.date)} ({selectedDateHoliday.day})
+            </div>
+            <p className="mt-0.5 text-xs text-amber-800">{selectedDateHoliday.description}</p>
           </div>
         </div>
       )}

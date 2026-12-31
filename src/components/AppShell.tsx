@@ -3,6 +3,8 @@ import {
   LayoutDashboard,
   PlusCircle,
   History,
+  FlaskConical,
+  CalendarDays,
   UserCircle,
   Shield,
   LogOut,
@@ -33,6 +35,8 @@ const BASE_NAV: Array<{ id: NavTab; label: string; shortLabel: string; icon: Rea
   { id: 'dashboard', label: 'Dashboard', shortLabel: 'Dashboard', icon: LayoutDashboard },
   { id: 'place-order', label: 'Place Order', shortLabel: 'Order', icon: PlusCircle },
   { id: 'history', label: 'Order History', shortLabel: 'History', icon: History },
+  { id: 'non-fdg-production', label: 'Non-FDG Production Date', shortLabel: 'Non-FDG', icon: FlaskConical },
+  { id: 'holidays', label: 'Holidays', shortLabel: 'Holidays', icon: CalendarDays },
   { id: 'profile', label: 'Profile', shortLabel: 'Profile', icon: UserCircle },
 ];
 
@@ -222,7 +226,7 @@ export function AppShell({
         aria-label="Mobile Navigation"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur border-t border-gray-200 pb-safe"
       >
-        <div className={`grid ${isAdmin ? 'grid-cols-5' : 'grid-cols-4'} h-16 items-center`}>
+        <div className="grid grid-flow-col auto-cols-[minmax(58px,1fr)] overflow-x-auto h-16 items-center">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
