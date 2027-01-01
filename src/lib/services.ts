@@ -207,7 +207,9 @@ export async function syncOrderToGoogleSheets(params: {
   lots: Array<{
     lotId: string;
     lotNumber?: number;
+    hospitalId?: string;
     hospitalName: string;
+    destinationCity?: string;
     productName: string;
     quantity: number;
     unit: string;
@@ -223,6 +225,44 @@ export async function syncOrderToGoogleSheets(params: {
   const [subDate = '', subTimeRaw = ''] = (order.submittedAtIso || '').split('T');
   const subTime = subTimeRaw.slice(0, 8);
   const updateStatusVal = order.updateStatus || '';
+
+  // Resolve registered hospital city in the background (runs after Firestore commit so submit stays instant)
+  const hospitalCityById = new Map<string, string>();
+  const hospitalCityByName = new Map<string, string>();
+  if (mode === 'sync' && lots.some((l) => !l.destinationCity && (l.hospitalId || l.hospitalName))) {
+    try {
+      const hospSnap = await getDocs(collection(db, 'hospitals'));
+      for (const d of hospSnap.docs) {
+        const data = d.data() as Partial<HospitalRecord>;
+        const city = String(data.city || '').trim();
+        if (!city) continue;
+        hospitalCityById.set(d.id, city);
+        const normName = String(data.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+        if (normName) hospitalCityByName.set(normName, city);
+      }
+    } catch {
+      // Non-blocking: Apps Script also falls back to the HOSPITALS sheet tab
+    }
+  }
+
+  const getLotDestinationCity = (l: {
+    destinationCity?: string;
+    hospitalId?: string;
+    hospitalName?: string;
+  }): string => {
+    const direct = String(l.destinationCity || '').trim();
+    if (direct) return direct;
+    if (l.hospitalId) {
+      const byId = hospitalCityById.get(l.hospitalId);
+      if (byId) return byId;
+    }
+    const normName = String(l.hospitalName || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    if (normName) {
+      const byName = hospitalCityByName.get(normName);
+      if (byName) return byName;
+    }
+    return '';
+  };
 
   try {
     const res = await fetch('/api/sheets/sync', {
@@ -259,6 +299,7 @@ export async function syncOrderToGoogleSheets(params: {
           submission_time: subTime,
           person_name: order.userName,
           mobile_number: order.userMobile,
+          destination_city: getLotDestinationCity(l),
           hospital_name: l.hospitalName || 'Not specified',
           product: l.productName,
           order_quantity: l.quantity,
@@ -1405,6 +1446,7 @@ export async function cancelOrderWithLots(params: {
           lots: lots.map((l, idx) => ({
             lotId: l.lotId,
             lotNumber: l.lotNumber || idx + 1,
+            hospitalId: l.hospitalId,
             hospitalName: l.hospitalName || '',
             productName: l.productName,
             quantity: l.quantity,
@@ -1459,6 +1501,7 @@ export async function retryOrderSheetsSync(params: {
     lots: lots.map((l, idx) => ({
       lotId: l.lotId,
       lotNumber: l.lotNumber || idx + 1,
+      hospitalId: l.hospitalId,
       hospitalName: l.hospitalName || '',
       productName: l.productName,
       quantity: l.quantity,

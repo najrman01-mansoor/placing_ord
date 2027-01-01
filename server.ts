@@ -695,12 +695,12 @@ app.post('/api/sheets/sync', rateLimit(30), async (req: Request, res: Response) 
       if (parsedResp && parsedResp.message) {
         customMessage = String(parsedResp.message);
       }
-      if ((mode === 'test' || mode === 'recount') && parsedResp && parsedResp.version !== '1.6') {
+      if ((mode === 'test' || mode === 'recount') && parsedResp && parsedResp.version !== '1.7') {
         return res.status(200).json({
           success: false,
           status: 'Failed',
           httpStatus: result.httpStatus,
-          message: 'Your Google Sheet is still running an older Apps Script version. Copy the latest v1.6 Apps Script (counts Lot Numbers per Hospital/Client even when one person places multi-hospital lots), paste it in Extensions → Apps Script, Save, then Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy.',
+          message: 'Your Google Sheet is still running an older Apps Script version. Copy the latest v1.7 Apps Script (adds Destination/ city right before Hospital Name and counts Lot Numbers per Hospital/Client), paste it in Extensions → Apps Script, Save, then Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy.',
           syncedAt: now.isoOffset,
         });
       }

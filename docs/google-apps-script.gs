@@ -43,6 +43,7 @@ var DEFAULT_HEADERS = {
     'Submission Time',
     'Person Name',
     'Mobile Number',
+    'Destination/ city',
     'Hospital Name',
     'Product',
     'Order Quantity',
@@ -168,6 +169,74 @@ function normalizeClientKey(mobileVal, nameVal) {
   return String(nameVal || '').trim().toLowerCase();
 }
 
+function normalizeLookupKey(raw) {
+  return String(raw || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function getHeaderMatchIndex(existingHeaders, aliases) {
+  for (var ai = 0; ai < aliases.length; ai++) {
+    var idx = existingHeaders.indexOf(aliases[ai]);
+    if (idx !== -1) return idx;
+  }
+  return -1;
+}
+
+function ensureColumnBefore(sheet, targetAliases, newHeader, newHeaderAliases) {
+  var lastCol = Math.max(1, sheet.getLastColumn());
+  var existingHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+    return String(h || '').trim().toLowerCase();
+  });
+  if (getHeaderMatchIndex(existingHeaders, newHeaderAliases) !== -1) {
+    return false;
+  }
+  var targetIdx = getHeaderMatchIndex(existingHeaders, targetAliases);
+  if (targetIdx === -1) {
+    return false;
+  }
+  // Insert immediately before the target column (1-indexed in Apps Script)
+  sheet.insertColumnBefore(targetIdx + 1);
+  sheet.getRange(1, targetIdx + 1, 1, 1)
+    .setValue(newHeader)
+    .setFontWeight('bold')
+    .setBackground('#F3F4F6')
+    .setFontColor('#202124');
+  return true;
+}
+
+function buildHospitalCityMap(ss, hospitalsTab) {
+  var map = {};
+  var tab = String(hospitalsTab || 'HOSPITALS').trim();
+  var rows = readSheetObjects(ss, tab);
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    var name = '';
+    var city = '';
+    var keys = Object.keys(r);
+    for (var k = 0; k < keys.length; k++) {
+      var origKey = keys[k];
+      var lk = origKey.trim().toLowerCase();
+      var val = String(r[origKey] || '').trim();
+      if (!val) continue;
+      if (!name && (lk === 'hospital name' || lk === 'hospital' || lk === 'name')) {
+        name = val;
+      } else if (
+        !city &&
+        (lk === 'city' ||
+          lk === 'destination/ city' ||
+          lk === 'destination / city' ||
+          lk === 'destination/city' ||
+          lk === 'destination')
+      ) {
+        city = val;
+      }
+    }
+    if (name && city) {
+      map[normalizeLookupKey(name)] = city;
+    }
+  }
+  return map;
+}
+
 function ensureSheet(ss, tabName, headers) {
   var name = String(tabName || '').trim();
   if (!name) return null;
@@ -184,12 +253,25 @@ function ensureSheet(ss, tabName, headers) {
       .setFontColor('#202124');
     sheet.setFrozenRows(1);
   } else if (headers && headers.length > 0) {
-    // Non-destructively append any newly added header columns on existing sheets
-    // (treat common aliases like "Remark"/"Remarks" and "Lot No."/"Lot Number" as already present)
+    // Non-destructively insert "Destination/ city" directly before "Hospital Name" on existing ORDER LOTS sheets
     var headerAliases = {
+      'destination/ city': ['destination/ city', 'destination / city', 'destination/city', 'destination', 'city'],
       'remarks': ['remarks', 'remark'],
       'lot number': ['lot number', 'lot no', 'lot no.', 'lot #', 'lot numbers', 'lot count'],
     };
+    var hasDestSpec = headers.some(function (h) {
+      return String(h).trim().toLowerCase() === 'destination/ city';
+    });
+    if (hasDestSpec) {
+      ensureColumnBefore(
+        sheet,
+        ['hospital name', 'hospital'],
+        'Destination/ city',
+        headerAliases['destination/ city']
+      );
+    }
+
+    // Re-read headers after any insertion so newly inserted columns are not appended again
     var lastCol = Math.max(1, sheet.getLastColumn());
     var existingHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
       return String(h || '').trim().toLowerCase();
@@ -197,10 +279,7 @@ function ensureSheet(ss, tabName, headers) {
     var missing = headers.filter(function (h) {
       var key = String(h).trim().toLowerCase();
       var candidates = headerAliases[key] || [key];
-      for (var ci = 0; ci < candidates.length; ci++) {
-        if (existingHeaders.indexOf(candidates[ci]) !== -1) return false;
-      }
-      return true;
+      return getHeaderMatchIndex(existingHeaders, candidates) === -1;
     });
     if (missing.length > 0) {
       var startCol = sheet.getLastColumn() + 1;
@@ -286,9 +365,10 @@ function upsertOrderRow(sheet, orderRow) {
   sheet.appendRow(rowValues);
 }
 
-function replaceLotRowsForOrder(sheet, orderId, lotRows, orderUpdateStatus) {
+function replaceLotRowsForOrder(sheet, orderId, lotRows, orderUpdateStatus, hospitalCityMap) {
   var targetOrderId = String(orderId || '').trim();
   if (!targetOrderId) return;
+  var cityLookup = hospitalCityMap || {};
 
   var prevUpdateStatusByLotId = {};
   var prevUpdateDateByLotId = {};
@@ -351,6 +431,12 @@ function replaceLotRowsForOrder(sheet, orderId, lotRows, orderUpdateStatus) {
       ? String(l.remarks)
       : (l.remark !== undefined && l.remark !== null ? String(l.remark) : '');
 
+    var rawHospitalName = String(l.hospital_name || '').trim();
+    var destCity = String(l.destination_city || l.destination || '').trim();
+    if (!destCity && rawHospitalName) {
+      destCity = cityLookup[normalizeLookupKey(rawHospitalName)] || '';
+    }
+
     var fieldByHeader = {
       'lot id': l.lot_id || '',
       'order id': l.order_id || targetOrderId,
@@ -361,6 +447,11 @@ function replaceLotRowsForOrder(sheet, orderId, lotRows, orderUpdateStatus) {
       'client name': l.person_name || '',
       'mobile number': l.mobile_number || '',
       'mobile': l.mobile_number || '',
+      'destination/ city': destCity,
+      'destination / city': destCity,
+      'destination/city': destCity,
+      'destination': destCity,
+      'city': destCity,
       'hospital name': l.hospital_name || '',
       'product': l.product || '',
       'order quantity': l.order_quantity != null ? l.order_quantity : '',
@@ -416,21 +507,29 @@ function normalizeHospitalKey(raw) {
   return s;
 }
 
-function recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab) {
+function recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab, hospitalsTab) {
   var lotsSheet = ensureSheet(ss, lotsTab, DEFAULT_HEADERS.lots);
   var summarySheet = ensureSheet(ss, summaryTab, DEFAULT_HEADERS.summary);
+  var hospitalCityMap = buildHospitalCityMap(ss, hospitalsTab || 'HOSPITALS');
   var tz = ss.getSpreadsheetTimeZone() || 'Asia/Kolkata';
 
   var lastRow = lotsSheet.getLastRow();
   var lastCol = Math.max(1, lotsSheet.getLastColumn());
   var summaryMap = {};
   var activeRowsCounted = 0;
+  var destinationsFilled = 0;
 
   if (lastRow >= 2) {
     var hMap = getHeaderIndexMap(lotsSheet);
     var colDate = hMap['order date'];
     var colName = hMap['person name'] !== undefined ? hMap['person name'] : hMap['client name'];
     var colMobile = hMap['mobile number'] !== undefined ? hMap['mobile number'] : hMap['mobile'];
+    var colDest =
+      hMap['destination/ city'] !== undefined ? hMap['destination/ city'] :
+      hMap['destination / city'] !== undefined ? hMap['destination / city'] :
+      hMap['destination/city'] !== undefined ? hMap['destination/city'] :
+      hMap['destination'] !== undefined ? hMap['destination'] :
+      hMap['city'];
     var colHospital = hMap['hospital name'] !== undefined ? hMap['hospital name'] : hMap['hospital'];
     var colProduct = hMap['product'];
     var colQty = hMap['order quantity'] !== undefined ? hMap['order quantity'] : hMap['quantity'];
@@ -446,6 +545,8 @@ function recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab) {
 
     var data = lotsSheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
     var lotNumOut = [];
+    var destOut = [];
+    var destChanged = false;
 
     for (var i = 0; i < data.length; i++) {
       var row = data[i];
@@ -453,6 +554,18 @@ function recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab) {
       var personName = colName !== undefined ? String(row[colName] || '').trim() : '';
       var mobile = colMobile !== undefined ? String(row[colMobile] || '').trim() : '';
       var hospitalRaw = colHospital !== undefined ? normalizeHospitalKey(row[colHospital]) : '';
+      var currentDest = colDest !== undefined ? String(row[colDest] || '').trim() : '';
+      if (colDest !== undefined) {
+        if (!currentDest && hospitalRaw) {
+          var matchedCity = hospitalCityMap[normalizeLookupKey(hospitalRaw)] || '';
+          if (matchedCity) {
+            currentDest = matchedCity;
+            destChanged = true;
+            destinationsFilled += 1;
+          }
+        }
+        destOut.push([currentDest]);
+      }
       var product = colProduct !== undefined ? String(row[colProduct] || '').trim() : '';
       var qtyNum = colQty !== undefined ? (parseFloat(row[colQty]) || 0) : 0;
       var unit = colUnit !== undefined ? String(row[colUnit] || '').trim() : '';
@@ -501,6 +614,10 @@ function recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab) {
         activeRowsCounted += 1;
         lotNumOut.push([summaryMap[groupKey].totalLots]);
       }
+    }
+
+    if (colDest !== undefined && destChanged && destOut.length > 0) {
+      lotsSheet.getRange(2, colDest + 1, destOut.length, 1).setValues(destOut);
     }
 
     if (colLotNum !== undefined && lotNumOut.length > 0) {
@@ -553,6 +670,7 @@ function recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab) {
   return {
     groups: keys.length,
     activeLotsCounted: activeRowsCounted,
+    destinationsFilled: destinationsFilled,
   };
 }
 
@@ -560,7 +678,7 @@ function onOpen() {
   try {
     SpreadsheetApp.getUi()
       .createMenu('SHREEJI')
-      .addItem('Recount Lot Numbers (Date + Product + Client)', 'recountLotNumbersFromMenu')
+      .addItem('Recount Lot Numbers & Fill Destinations', 'recountLotNumbersFromMenu')
       .addToUi();
   } catch (ignore) {}
 }
@@ -568,11 +686,14 @@ function onOpen() {
 function recountLotNumbersFromMenu() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   if (!ss) return;
-  var stats = recalculateLotNumbersAndSummary(ss, 'ORDER LOTS', 'LOT SUMMARY');
+  var stats = recalculateLotNumbersAndSummary(ss, 'ORDER LOTS', 'LOT SUMMARY', 'HOSPITALS');
   try {
+    var extra = stats.destinationsFilled > 0
+      ? '\nFilled ' + stats.destinationsFilled + ' blank Destination/ city cell(s) from HOSPITALS.'
+      : '';
     SpreadsheetApp.getUi().alert(
       'SHREEJI Lot Count Complete',
-      'Counted ' + stats.activeLotsCounted + ' active lot(s) by Date + Product + Client across ' + stats.groups + ' group(s).\nUpdated "ORDER LOTS" and "LOT SUMMARY".',
+      'Counted ' + stats.activeLotsCounted + ' active lot(s) by Date + Product + Client across ' + stats.groups + ' group(s).' + extra + '\nUpdated "ORDER LOTS" and "LOT SUMMARY".',
       SpreadsheetApp.getUi().ButtonSet.OK
     );
   } catch (ignore) {}
@@ -582,10 +703,10 @@ function doGet(e) {
   return jsonResponse({
     ok: true,
     service: 'SHREEJI Google Sheets Sync Bridge',
-    version: '1.6',
-    columns_added: ['Remarks', 'Update Status', 'Lot Number'],
-    features: ['lot_number_by_date_product_hospital_client', 'lot_summary_tab', 'per_lot_update_status', 'remarks_column_mapping', 'sheet_menu_recount'],
-    message: 'Web app v1.6 is live. Counts Lot Numbers sequentially by Date + Product + Hospital/Client (even across multi-hospital orders from one representative).',
+    version: '1.7',
+    columns_added: ['Destination/ city', 'Remarks', 'Update Status', 'Lot Number'],
+    features: ['destination_city_before_hospital', 'lot_number_by_date_product_hospital_client', 'lot_summary_tab', 'per_lot_update_status', 'remarks_column_mapping', 'sheet_menu_recount'],
+    message: 'Web app v1.7 is live. Adds Destination/ city right before Hospital Name (populated from registered hospital city) and counts Lot Numbers sequentially by Date + Product + Hospital/Client.',
   });
 }
 
@@ -610,29 +731,37 @@ function doPost(e) {
       ensureSheet(ss, lotsTab, DEFAULT_HEADERS.lots);
       ensureSheet(ss, clientsTab, DEFAULT_HEADERS.clients);
       ensureSheet(ss, hospitalsTab, DEFAULT_HEADERS.hospitals);
-      var testRecount = recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab);
+      var testRecount = recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab, hospitalsTab);
+      var destNote = testRecount.destinationsFilled > 0
+        ? ' Filled ' + testRecount.destinationsFilled + ' Destination/ city cell(s) from ' + hospitalsTab + '.'
+        : '';
       return jsonResponse({
         ok: true,
-        version: '1.6',
+        version: '1.7',
         event: 'sheets.test',
         spreadsheet: ss.getName(),
         tabs: [ordersTab, lotsTab, clientsTab, hospitalsTab, summaryTab],
         lots_headers: DEFAULT_HEADERS.lots,
         summary_groups: testRecount.groups,
         active_lots_counted: testRecount.activeLotsCounted,
-        message: 'Connected (Script v1.6)! All 5 tabs ready and ' + testRecount.activeLotsCounted + ' lot(s) counted by Date + Product + Hospital/Client across ' + testRecount.groups + ' group(s).',
+        destinations_filled: testRecount.destinationsFilled,
+        message: 'Connected (Script v1.7)! All 5 tabs ready, Destination/ city column ensured before Hospital Name,' + destNote + ' ' + testRecount.activeLotsCounted + ' lot(s) counted across ' + testRecount.groups + ' group(s).',
       });
     }
 
     if (event === 'sheets.recount_lots') {
-      var recountStats = recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab);
+      var recountStats = recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab, hospitalsTab);
+      var recountDestNote = recountStats.destinationsFilled > 0
+        ? ' Filled ' + recountStats.destinationsFilled + ' Destination/ city cell(s) from ' + hospitalsTab + '.'
+        : '';
       return jsonResponse({
         ok: true,
-        version: '1.6',
+        version: '1.7',
         event: 'sheets.recount_lots',
         summary_groups: recountStats.groups,
         active_lots_counted: recountStats.activeLotsCounted,
-        message: 'Recounted ' + recountStats.activeLotsCounted + ' active lot(s) by Date + Product + Hospital/Client across ' + recountStats.groups + ' group(s). Updated "' + summaryTab + '" tab.',
+        destinations_filled: recountStats.destinationsFilled,
+        message: 'Recounted ' + recountStats.activeLotsCounted + ' active lot(s) by Date + Product + Hospital/Client across ' + recountStats.groups + ' group(s).' + recountDestNote + ' Updated "' + summaryTab + '" tab.',
       });
     }
 
@@ -654,25 +783,28 @@ function doPost(e) {
     if (event === 'sheets.sync' || payload.order_row) {
       var orderSheet = ensureSheet(ss, ordersTab, DEFAULT_HEADERS.orders);
       var lotsSheet = ensureSheet(ss, lotsTab, DEFAULT_HEADERS.lots);
+      var hospitalCityMap = buildHospitalCityMap(ss, hospitalsTab);
       if (payload.order_row) {
         upsertOrderRow(orderSheet, payload.order_row);
         replaceLotRowsForOrder(
           lotsSheet,
           payload.order_row.order_id,
           Array.isArray(payload.lot_rows) ? payload.lot_rows : [],
-          payload.order_row.update_status || ''
+          payload.order_row.update_status || '',
+          hospitalCityMap
         );
       }
-      var syncStats = recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab);
+      var syncStats = recalculateLotNumbersAndSummary(ss, lotsTab, summaryTab, hospitalsTab);
       return jsonResponse({
         ok: true,
-        version: '1.6',
+        version: '1.7',
         event: 'sheets.sync',
         order_id: payload.order_row ? payload.order_row.order_id : null,
         lots_written: Array.isArray(payload.lot_rows) ? payload.lot_rows.length : 0,
         summary_groups: syncStats.groups,
         active_lots_counted: syncStats.activeLotsCounted,
-        message: 'Order synced and ' + syncStats.activeLotsCounted + ' lot(s) counted by Date + Product + Hospital/Client.',
+        destinations_filled: syncStats.destinationsFilled,
+        message: 'Order synced with Destination/ city and ' + syncStats.activeLotsCounted + ' lot(s) counted by Date + Product + Hospital/Client.',
       });
     }
 
