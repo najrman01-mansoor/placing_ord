@@ -1,9 +1,16 @@
 import { useState } from 'react';
 import { doc, setDoc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
-import { Plus, Trash2, X, Save } from 'lucide-react';
+import { Plus, Trash2, X, Save, RefreshCcw, CheckCircle2, AlertCircle } from 'lucide-react';
 import { db } from '../../lib/firebase';
-import type { HospitalRecord, ProductRecord, UnitRecord, UserProfile } from '../../lib/types';
-import { logAdminAction } from '../../lib/services';
+import {
+  TRANSPORT_MODE_OPTIONS,
+  type HospitalRecord,
+  type ProductRecord,
+  type SystemSettingsRecord,
+  type UnitRecord,
+  type UserProfile,
+} from '../../lib/types';
+import { logAdminAction, pushHospitalsToGoogleSheet } from '../../lib/services';
 import { generateSafeId } from '../../lib/utils';
 
 interface AdminMastersTabProps {
@@ -12,14 +19,24 @@ interface AdminMastersTabProps {
   hospitals: HospitalRecord[];
   products: ProductRecord[];
   units: UnitRecord[];
+  settings?: SystemSettingsRecord;
   onRefresh: () => Promise<void>;
 }
 
-export function AdminMastersTab({ mode, admin, hospitals, products, units, onRefresh }: AdminMastersTabProps) {
+export function AdminMastersTab({ mode, admin, hospitals, products, units, settings, onRefresh }: AdminMastersTabProps) {
   const [hospDraft, setHospDraft] = useState<Partial<HospitalRecord> | null>(null);
   const [prodDraft, setProdDraft] = useState<Partial<ProductRecord> | null>(null);
   const [unitDraft, setUnitDraft] = useState<Partial<UnitRecord> | null>(null);
   const [saving, setSaving] = useState(false);
+  const [syncingSheet, setSyncingSheet] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const transportSuggestions = Array.from(
+    new Set([
+      ...TRANSPORT_MODE_OPTIONS,
+      ...hospitals.map((h) => (h.modeOfTransport || '').trim()).filter(Boolean),
+    ])
+  );
 
   async function saveHospital(e: React.FormEvent) {
     e.preventDefault();
@@ -33,6 +50,7 @@ export function AdminMastersTab({ mode, admin, hospitals, products, units, onRef
         address: (hospDraft.address || '').trim().slice(0, 300),
         city: (hospDraft.city || '').trim().slice(0, 80),
         state: (hospDraft.state || '').trim().slice(0, 80),
+        modeOfTransport: (hospDraft.modeOfTransport || '').trim().slice(0, 80),
         contactPerson: (hospDraft.contactPerson || '').trim().slice(0, 120),
         contactPhone: (hospDraft.contactPhone || '').trim().slice(0, 20),
         active: hospDraft.active ?? true,
@@ -46,12 +64,51 @@ export function AdminMastersTab({ mode, admin, hospitals, products, units, onRef
         action: hospDraft.id ? 'hospital.updated' : 'hospital.created',
         targetType: 'hospital',
         targetId: id,
-        summary: `${hospDraft.id ? 'Updated' : 'Added'} hospital ${payload.name}.`,
+        summary: `${hospDraft.id ? 'Updated' : 'Added'} hospital ${payload.name}${payload.modeOfTransport ? ` (${payload.modeOfTransport})` : ''}.`,
       });
       setHospDraft(null);
       await onRefresh();
+
+      // Push saved hospital (including Mode of Transport) to Google Sheet in the background
+      if (settings && (settings.googleSheetsWebhookUrl || '').trim()) {
+        setSyncMsg(null);
+        void pushHospitalsToGoogleSheet({
+          hospitals: [
+            {
+              name: payload.name,
+              code: payload.code,
+              address: payload.address,
+              city: payload.city,
+              state: payload.state,
+              modeOfTransport: payload.modeOfTransport,
+              contactPerson: payload.contactPerson,
+              contactPhone: payload.contactPhone,
+              active: payload.active,
+            },
+          ],
+          settings,
+        }).then((res) => {
+          if (res.status === 'Synced') {
+            setSyncMsg({ ok: true, text: `Saved and synced "${payload.name}" to Google Sheet.` });
+          } else if (res.status === 'Failed') {
+            setSyncMsg({ ok: false, text: `Saved locally, but Google Sheet sync failed: ${res.message}` });
+          }
+        });
+      }
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleSyncAllHospitalsToSheet() {
+    if (!settings) return;
+    setSyncingSheet(true);
+    setSyncMsg(null);
+    try {
+      const res = await pushHospitalsToGoogleSheet({ hospitals, settings });
+      setSyncMsg({ ok: res.status === 'Synced', text: res.message });
+    } finally {
+      setSyncingSheet(false);
     }
   }
 
@@ -145,15 +202,45 @@ export function AdminMastersTab({ mode, admin, hospitals, products, units, onRef
   if (mode === 'hospitals') {
     return (
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-[#202124]">Authorized Hospitals ({hospitals.length})</h3>
-          <button
-            onClick={() => setHospDraft({ active: true })}
-            className="min-h-[38px] px-4 py-2 rounded-lg bg-[#D71920] hover:bg-[#B9141A] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" /> Add Hospital
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {settings && (
+              <button
+                type="button"
+                disabled={syncingSheet || hospitals.length === 0}
+                onClick={() => void handleSyncAllHospitalsToSheet()}
+                className="min-h-[38px] px-3.5 py-2 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-50 text-[#202124] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCcw className={`w-3.5 h-3.5 ${syncingSheet ? 'animate-spin' : ''}`} />
+                {syncingSheet ? 'Syncing Sheet...' : 'Sync to Google Sheet'}
+              </button>
+            )}
+            <button
+              onClick={() => setHospDraft({ active: true })}
+              className="min-h-[38px] px-4 py-2 rounded-lg bg-[#D71920] hover:bg-[#B9141A] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> Add Hospital
+            </button>
+          </div>
         </div>
+
+        {syncMsg && (
+          <div
+            className={`p-3 rounded-lg border text-xs flex items-center gap-2 ${
+              syncMsg.ok
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+          >
+            {syncMsg.ok ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
+            )}
+            <span>{syncMsg.text}</span>
+          </div>
+        )}
 
         <div className="bg-white border border-gray-200 rounded-xl overflow-x-auto">
           <table className="w-full text-xs text-left">
@@ -162,6 +249,7 @@ export function AdminMastersTab({ mode, admin, hospitals, products, units, onRef
                 <th className="py-3 px-4 font-medium">Hospital Name</th>
                 <th className="py-3 px-4 font-medium">Code</th>
                 <th className="py-3 px-4 font-medium">City / State</th>
+                <th className="py-3 px-4 font-medium">Mode of Transport</th>
                 <th className="py-3 px-4 font-medium">Contact</th>
                 <th className="py-3 px-4 font-medium">Status</th>
                 <th className="py-3 px-4 font-medium text-right">Actions</th>
@@ -173,6 +261,7 @@ export function AdminMastersTab({ mode, admin, hospitals, products, units, onRef
                   <td className="py-3 px-4 font-semibold text-[#202124]">{h.name}</td>
                   <td className="py-3 px-4 font-mono text-[#5F6368]">{h.code || '—'}</td>
                   <td className="py-3 px-4 text-[#5F6368]">{[h.city, h.state].filter(Boolean).join(', ') || '—'}</td>
+                  <td className="py-3 px-4 text-[#202124]">{h.modeOfTransport || '—'}</td>
                   <td className="py-3 px-4 text-[#5F6368]">{h.contactPerson || h.contactPhone || '—'}</td>
                   <td className="py-3 px-4">
                     <span className={`font-medium ${h.active ? 'text-emerald-700' : 'text-gray-500'}`}>
@@ -188,7 +277,7 @@ export function AdminMastersTab({ mode, admin, hospitals, products, units, onRef
                 </tr>
               ))}
               {hospitals.length === 0 && (
-                <tr><td colSpan={6} className="py-8 text-center text-[#5F6368]">No hospitals added yet.</td></tr>
+                <tr><td colSpan={7} className="py-8 text-center text-[#5F6368]">No hospitals added yet.</td></tr>
               )}
             </tbody>
           </table>
@@ -225,6 +314,21 @@ export function AdminMastersTab({ mode, admin, hospitals, products, units, onRef
                 <div>
                   <label className="block text-xs font-medium text-[#5F6368] mb-1">State</label>
                   <input value={hospDraft.state || ''} onChange={(e) => setHospDraft({ ...hospDraft, state: e.target.value })} className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg" />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-[#5F6368] mb-1">Mode of Transport</label>
+                  <input
+                    list="transport-mode-options"
+                    value={hospDraft.modeOfTransport || ''}
+                    onChange={(e) => setHospDraft({ ...hospDraft, modeOfTransport: e.target.value })}
+                    placeholder="Select or type (e.g. By Air, By Road, By Train)"
+                    className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg"
+                  />
+                  <datalist id="transport-mode-options">
+                    {transportSuggestions.map((opt) => (
+                      <option key={opt} value={opt} />
+                    ))}
+                  </datalist>
                 </div>
               </div>
               <label className="inline-flex items-center gap-2 text-xs text-[#202124]">

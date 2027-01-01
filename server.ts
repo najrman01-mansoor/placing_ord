@@ -609,6 +609,7 @@ app.post('/api/sheets/sync', rateLimit(30), async (req: Request, res: Response) 
     hospitalsSheetName = 'HOSPITALS',
     orderRow,
     lotRows,
+    hospitalRows,
     mode = 'sync',
   } = req.body || {};
 
@@ -651,8 +652,11 @@ app.post('/api/sheets/sync', rateLimit(30), async (req: Request, res: Response) 
       ? 'sheets.test'
       : mode === 'recount'
         ? 'sheets.recount_lots'
-        : 'sheets.sync';
+        : mode === 'push_hospitals'
+          ? 'sheets.push_hospitals'
+          : 'sheets.sync';
 
+  const isAdminCheckMode = mode === 'test' || mode === 'recount' || mode === 'push_hospitals';
   const now = getZonedNow('Asia/Kolkata');
   const payload = {
     event: eventName,
@@ -667,14 +671,15 @@ app.post('/api/sheets/sync', rateLimit(30), async (req: Request, res: Response) 
       hospitals_tab: String(hospitalsSheetName),
       summary_tab: 'LOT SUMMARY',
     },
-    order_row: mode === 'recount' ? null : orderRow || null,
-    lot_rows: mode === 'recount' ? [] : Array.isArray(lotRows) ? lotRows : [],
+    order_row: mode === 'recount' || mode === 'push_hospitals' ? null : orderRow || null,
+    lot_rows: mode === 'recount' || mode === 'push_hospitals' ? [] : Array.isArray(lotRows) ? lotRows : [],
+    hospital_rows: mode === 'push_hospitals' && Array.isArray(hospitalRows) ? hospitalRows.slice(0, 500) : [],
   };
 
   const result = await postJsonWithRetries(
     check.parsed.toString(),
     payload,
-    mode === 'test' || mode === 'recount' ? 1 : 2,
+    isAdminCheckMode ? 1 : 2,
     payload.event_id
   );
   let customMessage = result.success ? 'Synchronized with Google Sheets endpoint.' : result.errorMessage;
@@ -684,7 +689,7 @@ app.post('/api/sheets/sync', rateLimit(30), async (req: Request, res: Response) 
       if (parsedResp && parsedResp.ok === false) {
         const errMsg = String(parsedResp.error || 'Apps Script reported an error.');
         console.warn('[sheets/sync] Apps Script ok:false', mode, result.httpStatus, errMsg);
-        return res.status(mode === 'test' || mode === 'recount' ? 200 : 502).json({
+        return res.status(isAdminCheckMode ? 200 : 502).json({
           success: false,
           status: 'Failed',
           httpStatus: result.httpStatus,
@@ -695,12 +700,12 @@ app.post('/api/sheets/sync', rateLimit(30), async (req: Request, res: Response) 
       if (parsedResp && parsedResp.message) {
         customMessage = String(parsedResp.message);
       }
-      if ((mode === 'test' || mode === 'recount') && parsedResp && parsedResp.version !== '1.7') {
+      if (isAdminCheckMode && parsedResp && parsedResp.version !== '1.8') {
         return res.status(200).json({
           success: false,
           status: 'Failed',
           httpStatus: result.httpStatus,
-          message: 'Your Google Sheet is still running an older Apps Script version. Copy the latest v1.7 Apps Script (adds Destination/ city right before Hospital Name and counts Lot Numbers per Hospital/Client), paste it in Extensions → Apps Script, Save, then Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy.',
+          message: 'Your Google Sheet is still running an older Apps Script version. Copy the latest v1.8 Apps Script (syncs Mode of Transport on HOSPITALS & ORDER LOTS, plus Destination/ city before Hospital Name), paste it in Extensions → Apps Script, Save, then Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy.',
           syncedAt: now.isoOffset,
         });
       }
@@ -711,7 +716,7 @@ app.post('/api/sheets/sync', rateLimit(30), async (req: Request, res: Response) 
   if (!result.success) {
     console.warn('[sheets/sync] Delivery failed', mode, result.httpStatus, customMessage);
   }
-  const httpCode = result.success || mode === 'test' || mode === 'recount' ? 200 : 502;
+  const httpCode = result.success || isAdminCheckMode ? 200 : 502;
   return res.status(httpCode).json({
     success: result.success,
     status: result.success ? 'Synced' : 'Failed',
@@ -838,6 +843,7 @@ function mapImportedHospitals(rawRows: Record<string, string>[]) {
         address: pickField(r, ['address', 'hospitaladdress']).slice(0, 300),
         city: pickField(r, ['city']).slice(0, 80),
         state: pickField(r, ['state']).slice(0, 80),
+        modeOfTransport: pickField(r, ['modeoftransport', 'transportmode', 'transport', 'deliverymode', 'dispatchmode', 'mode']).slice(0, 80),
         contactPerson: pickField(r, ['contactperson', 'contact', 'person', 'manager']).slice(0, 120),
         contactPhone: pickField(r, ['contactphone', 'phone', 'mobile', 'mobilenumber']).replace(/[^\d+\-\s]/g, '').slice(0, 20),
         active,

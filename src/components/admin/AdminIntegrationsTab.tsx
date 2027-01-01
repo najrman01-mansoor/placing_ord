@@ -483,10 +483,10 @@ export function AdminIntegrationsTab({
               <div className="space-y-1">
                 <div className="text-xs font-bold text-[#202124] inline-flex items-center gap-1.5">
                   <Code2 className="w-4 h-4 text-[#D71920]" />
-                  Connect Google Sheet Easily (Built-in Google Apps Script v1.7)
+                  Connect Google Sheet Easily (Built-in Google Apps Script v1.8)
                 </div>
                 <p className="text-[11px] text-[#5F6368]">
-                  Adds <strong>Destination/ city</strong> immediately before <strong>Hospital Name</strong> in <strong>ORDER LOTS</strong> (filled from each registered hospital&apos;s city), counts <strong>Lot Number</strong> (1, 2, 3...) by <strong>Order Date + Product + Hospital / Client</strong>, refreshes <strong>LOT SUMMARY</strong>, adds a <strong>SHREEJI → Recount</strong> menu inside Google Sheets, syncs <strong>Remarks</strong>, and marks <strong>Update Status</strong> only on changed lot(s).
+                  Syncs <strong>Mode of Transport</strong> on both <strong>HOSPITALS</strong> and <strong>ORDER LOTS</strong>, adds <strong>Destination/ city</strong> immediately before <strong>Hospital Name</strong>, counts <strong>Lot Number</strong> (1, 2, 3...) by <strong>Order Date + Product + Hospital / Client</strong>, refreshes <strong>LOT SUMMARY</strong>, adds a <strong>SHREEJI → Recount</strong> menu inside Google Sheets, syncs <strong>Remarks</strong>, and marks <strong>Update Status</strong> only on changed lot(s).
                 </p>
                 <ol className="text-[11px] text-[#5F6368] list-decimal list-inside space-y-0.5">
                   <li>Open your Google Sheet → <strong>Extensions → Apps Script</strong>.</li>

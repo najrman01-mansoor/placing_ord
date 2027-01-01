@@ -129,7 +129,7 @@ service cloud.firestore {
     function isValidHospital(data) {
       return data.keys().hasAll(['name', 'active', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'name', 'code', 'address', 'city', 'state',
+          'name', 'code', 'address', 'city', 'state', 'modeOfTransport',
           'contactPerson', 'contactPhone', 'active', 'createdAt', 'updatedAt'
         ])
         && isValidString(data.name, 2, 160)
@@ -137,6 +137,7 @@ service cloud.firestore {
         && isOptionalString(data, 'address', 300)
         && isOptionalString(data, 'city', 80)
         && isOptionalString(data, 'state', 80)
+        && isOptionalString(data, 'modeOfTransport', 80)
         && isOptionalString(data, 'contactPerson', 120)
         && isOptionalString(data, 'contactPhone', 20)
         && data.active is bool;

@@ -45,6 +45,7 @@
         "address": { "type": "string", "maxLength": 300 },
         "city": { "type": "string", "maxLength": 80 },
         "state": { "type": "string", "maxLength": 80 },
+        "modeOfTransport": { "type": "string", "maxLength": 80 },
         "contactPerson": { "type": "string", "maxLength": 120 },
         "contactPhone": { "type": "string", "maxLength": 20 },
         "active": { "type": "boolean" },

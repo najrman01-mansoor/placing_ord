@@ -209,9 +209,9 @@ export function AdminPanel({
       ) : subTab === 'users' ? (
         <AdminUsersTab admin={admin} users={users} hospitals={hospitals} settings={settings} onRefresh={refreshEverything} />
       ) : subTab === 'hospitals' ? (
-        <AdminMastersTab mode="hospitals" admin={admin} hospitals={hospitals} products={products} units={units} onRefresh={refreshEverything} />
+        <AdminMastersTab mode="hospitals" admin={admin} hospitals={hospitals} products={products} units={units} settings={settings} onRefresh={refreshEverything} />
       ) : subTab === 'products' ? (
-        <AdminMastersTab mode="products" admin={admin} hospitals={hospitals} products={products} units={units} onRefresh={refreshEverything} />
+        <AdminMastersTab mode="products" admin={admin} hospitals={hospitals} products={products} units={units} settings={settings} onRefresh={refreshEverything} />
       ) : subTab === 'non-fdg-production' ? (
         <AdminNonFdgTab admin={admin} entries={nonFdgEntries} products={products} timezone={settings.timezone} onRefresh={refreshEverything} />
       ) : subTab === 'holidays' ? (

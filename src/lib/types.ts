@@ -49,6 +49,14 @@ export interface UserProfile {
   updatedAt?: Timestamp;
 }
 
+export const TRANSPORT_MODE_OPTIONS = [
+  'By Air',
+  'By Road',
+  'By Train',
+  'Courier',
+  'Hand Carry',
+] as const;
+
 export interface HospitalRecord {
   id: string;
   name: string;
@@ -56,6 +64,7 @@ export interface HospitalRecord {
   address?: string;
   city?: string;
   state?: string;
+  modeOfTransport?: string;
   contactPerson?: string;
   contactPhone?: string;
   active: boolean;

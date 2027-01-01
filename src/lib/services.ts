@@ -210,6 +210,7 @@ export async function syncOrderToGoogleSheets(params: {
     hospitalId?: string;
     hospitalName: string;
     destinationCity?: string;
+    modeOfTransport?: string;
     productName: string;
     quantity: number;
     unit: string;
@@ -226,19 +227,30 @@ export async function syncOrderToGoogleSheets(params: {
   const subTime = subTimeRaw.slice(0, 8);
   const updateStatusVal = order.updateStatus || '';
 
-  // Resolve registered hospital city in the background (runs after Firestore commit so submit stays instant)
+  // Resolve registered hospital city & mode of transport in the background (runs after Firestore commit so submit stays instant)
   const hospitalCityById = new Map<string, string>();
   const hospitalCityByName = new Map<string, string>();
-  if (mode === 'sync' && lots.some((l) => !l.destinationCity && (l.hospitalId || l.hospitalName))) {
+  const hospitalTransportById = new Map<string, string>();
+  const hospitalTransportByName = new Map<string, string>();
+  if (
+    mode === 'sync' &&
+    lots.some((l) => (!l.destinationCity || !l.modeOfTransport) && (l.hospitalId || l.hospitalName))
+  ) {
     try {
       const hospSnap = await getDocs(collection(db, 'hospitals'));
       for (const d of hospSnap.docs) {
         const data = d.data() as Partial<HospitalRecord>;
-        const city = String(data.city || '').trim();
-        if (!city) continue;
-        hospitalCityById.set(d.id, city);
         const normName = String(data.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
-        if (normName) hospitalCityByName.set(normName, city);
+        const city = String(data.city || '').trim();
+        if (city) {
+          hospitalCityById.set(d.id, city);
+          if (normName) hospitalCityByName.set(normName, city);
+        }
+        const transport = String(data.modeOfTransport || '').trim();
+        if (transport) {
+          hospitalTransportById.set(d.id, transport);
+          if (normName) hospitalTransportByName.set(normName, transport);
+        }
       }
     } catch {
       // Non-blocking: Apps Script also falls back to the HOSPITALS sheet tab
@@ -259,6 +271,25 @@ export async function syncOrderToGoogleSheets(params: {
     const normName = String(l.hospitalName || '').trim().replace(/\s+/g, ' ').toLowerCase();
     if (normName) {
       const byName = hospitalCityByName.get(normName);
+      if (byName) return byName;
+    }
+    return '';
+  };
+
+  const getLotTransportMode = (l: {
+    modeOfTransport?: string;
+    hospitalId?: string;
+    hospitalName?: string;
+  }): string => {
+    const direct = String(l.modeOfTransport || '').trim();
+    if (direct) return direct;
+    if (l.hospitalId) {
+      const byId = hospitalTransportById.get(l.hospitalId);
+      if (byId) return byId;
+    }
+    const normName = String(l.hospitalName || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    if (normName) {
+      const byName = hospitalTransportByName.get(normName);
       if (byName) return byName;
     }
     return '';
@@ -301,6 +332,7 @@ export async function syncOrderToGoogleSheets(params: {
           mobile_number: order.userMobile,
           destination_city: getLotDestinationCity(l),
           hospital_name: l.hospitalName || 'Not specified',
+          mode_of_transport: getLotTransportMode(l),
           product: l.productName,
           order_quantity: l.quantity,
           unit: l.unit,
@@ -347,6 +379,7 @@ interface RawImportedHospital {
   address?: string;
   city?: string;
   state?: string;
+  modeOfTransport?: string;
   contactPerson?: string;
   contactPhone?: string;
   active?: boolean;
@@ -467,9 +500,13 @@ export async function syncMastersFromGoogleSheet(params: {
   const importedClients = Array.isArray(data.clients) ? data.clients : [];
   const warnings = Array.isArray(data.warnings) ? data.warnings : [];
 
-  const hospByName = new Map<string, { id: string; name: string }>();
+  const hospByName = new Map<string, { id: string; name: string; modeOfTransport?: string }>();
   for (const h of existingHospitals) {
-    hospByName.set(h.name.trim().toLowerCase(), { id: h.id, name: h.name });
+    hospByName.set(h.name.trim().toLowerCase(), {
+      id: h.id,
+      name: h.name,
+      modeOfTransport: h.modeOfTransport,
+    });
   }
 
   const userByMobile = new Map<string, UserProfile>();
@@ -491,12 +528,14 @@ export async function syncMastersFromGoogleSheet(params: {
       const key = h.name.trim().toLowerCase();
       const match = hospByName.get(key);
       if (match) {
+        const nextTransport = (h.modeOfTransport || match.modeOfTransport || '').trim().slice(0, 80);
         await updateDoc(doc(db, 'hospitals', match.id), {
           name: h.name.trim().slice(0, 160),
           code: (h.code || '').slice(0, 32),
           address: (h.address || '').slice(0, 300),
           city: (h.city || '').slice(0, 80),
           state: (h.state || '').slice(0, 80),
+          modeOfTransport: nextTransport,
           contactPerson: (h.contactPerson || '').slice(0, 120),
           contactPhone: (h.contactPhone || '').slice(0, 20),
           active: h.active !== false,
@@ -506,19 +545,25 @@ export async function syncMastersFromGoogleSheet(params: {
       } else {
         const id = toSafeDocSlug('HOSP', h.code || h.name);
         const safeId = hospByName.has(id.toLowerCase()) ? generateSafeId('HOSP') : id;
+        const transportVal = (h.modeOfTransport || '').trim().slice(0, 80);
         await setDoc(doc(db, 'hospitals', safeId), {
           name: h.name.trim().slice(0, 160),
           code: (h.code || '').slice(0, 32),
           address: (h.address || '').slice(0, 300),
           city: (h.city || '').slice(0, 80),
           state: (h.state || '').slice(0, 80),
+          modeOfTransport: transportVal,
           contactPerson: (h.contactPerson || '').slice(0, 120),
           contactPhone: (h.contactPhone || '').slice(0, 20),
           active: h.active !== false,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        hospByName.set(key, { id: safeId, name: h.name.trim().slice(0, 160) });
+        hospByName.set(key, {
+          id: safeId,
+          name: h.name.trim().slice(0, 160),
+          modeOfTransport: transportVal,
+        });
         hospitalsCreated++;
       }
     }
@@ -673,6 +718,61 @@ export function downloadClientsSheetTemplate() {
   ]);
 }
 
+export async function pushHospitalsToGoogleSheet(params: {
+  hospitals: Array<Pick<HospitalRecord, 'name' | 'code' | 'address' | 'city' | 'state' | 'modeOfTransport' | 'contactPerson' | 'contactPhone' | 'active'>>;
+  settings: SystemSettingsRecord;
+}): Promise<{ status: 'Synced' | 'Failed' | 'Not Configured'; message: string }> {
+  const { hospitals, settings } = params;
+  if (!hospitals.length) {
+    return { status: 'Synced', message: 'No hospitals to sync.' };
+  }
+  const freshSettings = await resolveFreshSettings(settings);
+  if (!(freshSettings.googleSheetsWebhookUrl || '').trim()) {
+    return {
+      status: 'Not Configured',
+      message: 'Configure your Google Apps Script URL in Cutoffs & Sheets to sync hospitals automatically.',
+    };
+  }
+  try {
+    const res = await fetch('/api/sheets/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        webhookUrl: freshSettings.googleSheetsWebhookUrl || '',
+        googleSheetId: freshSettings.googleSheetId,
+        ordersSheetName: freshSettings.ordersSheetName || 'ORDERS',
+        lotsSheetName: freshSettings.lotsSheetName || 'ORDER LOTS',
+        clientsSheetName: freshSettings.clientsSheetName || 'CLIENTS',
+        hospitalsSheetName: freshSettings.hospitalsSheetName || 'HOSPITALS',
+        mode: 'push_hospitals',
+        hospitalRows: hospitals.map((h) => ({
+          name: h.name,
+          code: h.code || '',
+          address: h.address || '',
+          city: h.city || '',
+          state: h.state || '',
+          mode_of_transport: h.modeOfTransport || '',
+          contact_person: h.contactPerson || '',
+          contact_phone: h.contactPhone || '',
+          active: h.active !== false,
+        })),
+      }),
+    });
+    const data = await res.json();
+    const mappedStatus: 'Synced' | 'Failed' | 'Not Configured' =
+      data.status === 'Synced' ? 'Synced' : data.status === 'Not Configured' ? 'Not Configured' : 'Failed';
+    return {
+      status: mappedStatus,
+      message: String(data.message || (mappedStatus === 'Synced' ? 'Hospitals synced to Google Sheet.' : 'Google Sheet hospital sync failed.')),
+    };
+  } catch (err) {
+    return {
+      status: 'Failed',
+      message: err instanceof Error ? err.message : 'Failed to sync hospitals to Google Sheet.',
+    };
+  }
+}
+
 export function downloadHospitalsSheetTemplate() {
   exportToCsv('shreeji-hospitals-template.csv', [
     {
@@ -681,6 +781,7 @@ export function downloadHospitalsSheetTemplate() {
       'Address': 'MG Road, Sector 4',
       'City': 'Mumbai',
       'State': 'Maharashtra',
+      'Mode of Transport': 'By Air',
       'Contact Person': 'Dr. Rajesh Sharma',
       'Contact Phone': '9876543210',
       'Active': 'TRUE',
